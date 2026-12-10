@@ -1,10 +1,11 @@
 use ab_glyph::FontRef;
+use image::codecs::png::{CompressionType, FilterType, PngEncoder};
 use image::{ImageBuffer, ImageFormat, Rgba};
 use imageproc::drawing::{draw_cubic_bezier_curve_mut, draw_filled_ellipse_mut, draw_text_mut};
 use rand::rngs::SmallRng;
 use rand::{Rng, RngExt, SeedableRng};
 use rand_distr::{Distribution, Normal};
-use std::io::Cursor;
+use std::io::{BufWriter, Cursor};
 use std::sync::LazyLock;
 
 type Canvas = ImageBuffer<Rgba<u8>, Vec<u8>>;
@@ -60,14 +61,6 @@ impl Format {
             "jpg" | "jpeg" => Format::Jpeg,
             "webp" => Format::WebP,
             _ => Format::Png,
-        }
-    }
-
-    fn image_format(self) -> ImageFormat {
-        match self {
-            Format::Png => ImageFormat::Png,
-            Format::Jpeg => ImageFormat::Jpeg,
-            Format::WebP => ImageFormat::WebP,
         }
     }
 }
@@ -144,7 +137,7 @@ impl CaptchaBuilder {
 
         Captcha {
             text,
-            image: encode(&canvas, format),
+            image: encode(canvas, format),
         }
     }
 
@@ -278,6 +271,44 @@ fn draw_interference_ellipse(
     }
 }
 
+fn encode(canvas: Canvas, format: Format) -> Vec<u8> {
+    let mut bytes = Vec::new();
+
+    match format {
+        Format::Png => {
+            // Paeth costs a couple of percent in size and is twice as fast as
+            // the adaptive filter image picks by default.
+            let encoder = PngEncoder::new_with_quality(
+                BufWriter::new(Cursor::new(&mut bytes)),
+                CompressionType::Fast,
+                FilterType::Paeth,
+            );
+
+            image::DynamicImage::ImageRgba8(canvas)
+                .write_with_encoder(encoder)
+                .expect("failed to encode the captcha image");
+        }
+        Format::Jpeg => {
+            // JPEG has no alpha channel.
+            let opaque = ImageBuffer::from_fn(canvas.width(), canvas.height(), |x, y| {
+                let pixel = canvas.get_pixel(x, y);
+                image::Rgb([pixel[0], pixel[1], pixel[2]])
+            });
+
+            opaque
+                .write_to(&mut Cursor::new(&mut bytes), ImageFormat::Jpeg)
+                .expect("failed to encode the captcha image");
+        }
+        Format::WebP => {
+            canvas
+                .write_to(&mut Cursor::new(&mut bytes), ImageFormat::WebP)
+                .expect("failed to encode the captcha image");
+        }
+    }
+
+    bytes
+}
+
 /// Independent gaussian sample per colour channel, leaving alpha alone.
 ///
 /// `imageproc::noise::gaussian_noise_mut` does the same but seeds a ChaCha
@@ -293,28 +324,6 @@ fn add_grain(canvas: &mut Canvas, mean: f64, stddev: f64, seed: u64) {
                 .round() as u8;
         }
     }
-}
-
-fn encode(canvas: &Canvas, format: Format) -> Vec<u8> {
-    let mut bytes = Vec::new();
-
-    if format == Format::Jpeg {
-        // JPEG has no alpha channel.
-        let opaque = ImageBuffer::from_fn(canvas.width(), canvas.height(), |x, y| {
-            let pixel = canvas.get_pixel(x, y);
-            image::Rgb([pixel[0], pixel[1], pixel[2]])
-        });
-
-        opaque
-            .write_to(&mut Cursor::new(&mut bytes), ImageFormat::Jpeg)
-            .expect("failed to encode the captcha image");
-    } else {
-        canvas
-            .write_to(&mut Cursor::new(&mut bytes), format.image_format())
-            .expect("failed to encode the captcha image");
-    }
-
-    bytes
 }
 
 #[cfg(test)]
@@ -354,6 +363,17 @@ mod tests {
         let webp = CaptchaBuilder::new().format(Format::WebP).build().image;
         assert!(webp.starts_with(b"RIFF"));
         assert_eq!(&webp[8..12], b"WEBP");
+    }
+
+    #[test]
+    fn decodes_back_to_the_canvas_size() {
+        for format in [Format::Png, Format::Jpeg, Format::WebP] {
+            let image = CaptchaBuilder::new().format(format).build().image;
+            let decoded = image::load_from_memory(&image).expect("image does not decode");
+
+            assert_eq!(decoded.width(), 220);
+            assert_eq!(decoded.height(), 70);
+        }
     }
 
     #[test]
