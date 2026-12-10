@@ -70,10 +70,9 @@ Options given to `generate/1` win over the global ones.
 | `:circle`        | boolean                    | `true`  |
 | `:format`        | `:png`, `:jpeg`, `:webp`   | `:png`  |
 | `:case_sensitive`| boolean                    | `false` |
-| `:size`          | see below                  | `:default` |
+| `:size`          | preset or `{width, height}`| `:default` |
 
-Sizes are presets rather than free width and height, because the characters are
-scaled from the canvas height:
+Sizes:
 
 | Preset     | Pixels  |
 | ---------- | ------- |
@@ -82,6 +81,15 @@ scaled from the canvas height:
 | `:compact` | 200x50  |
 | `:small`   | 150x50  |
 | `:large`   | 300x100 |
+
+Pass a tuple for anything else:
+
+```elixir
+Rucaptcha.generate(size: {260, 80})
+```
+
+Width is `64..1024` and height `32..512`. Characters are scaled from the height,
+so a wide short canvas packs them together and a tall one stretches them.
 
 `:difficulty` only scales the noise layer, so it does nothing unless `:noise` is on.
 `:case_sensitive` is about the returned text: when `false` it is downcased.

@@ -63,9 +63,30 @@ defmodule Rucaptcha.ConfigTest do
       assert %Config{width: 300, height: 100, size: :large} = Config.new(size: "large")
     end
 
+    test "accepts a width and height tuple" do
+      assert %Config{size: {200, 60}, width: 200, height: 60} = Config.new(size: {200, 60})
+    end
+
+    test "accepts the tuple bounds" do
+      assert %Config{width: 64, height: 32} = Config.new(size: {64, 32})
+      assert %Config{width: 1024, height: 512} = Config.new(size: {1024, 512})
+    end
+
+    test "rejects a tuple outside the bounds" do
+      assert_raise ArgumentError, ~r/width/, fn -> Config.new(size: {63, 70}) end
+      assert_raise ArgumentError, ~r/width/, fn -> Config.new(size: {1025, 70}) end
+      assert_raise ArgumentError, ~r/height/, fn -> Config.new(size: {200, 31}) end
+      assert_raise ArgumentError, ~r/height/, fn -> Config.new(size: {200, 513}) end
+    end
+
+    test "rejects malformed sizes" do
+      assert_raise ArgumentError, ~r/size/, fn -> Config.new(size: {200}) end
+      assert_raise ArgumentError, ~r/size/, fn -> Config.new(size: {200, "60"}) end
+      assert_raise ArgumentError, ~r/size/, fn -> Config.new(size: "200x60") end
+    end
+
     test "rejects an unknown size preset" do
       assert_raise ArgumentError, ~r/size/, fn -> Config.new(size: :huge) end
-      assert_raise ArgumentError, ~r/size/, fn -> Config.new(size: {200, 70}) end
     end
 
     test "rejects non boolean switches" do

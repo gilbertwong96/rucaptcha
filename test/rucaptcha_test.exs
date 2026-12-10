@@ -83,6 +83,15 @@ defmodule RucaptchaTest do
       end
     end
 
+    test "renders a custom width and height" do
+      for {size, {width, height}} <- [{{180, 60}, {180, 60}}, {{260, 80}, {260, 80}}] do
+        captcha = Rucaptcha.generate(size: size)
+
+        assert <<@png_signature, _length::32, "IHDR", w::32, h::32, _::binary>> = captcha.image
+        assert {w, h} == {width, height}
+      end
+    end
+
     test "renders without interference when everything is switched off" do
       captcha = Rucaptcha.generate(line: false, noise: false, circle: false, length: 4)
 

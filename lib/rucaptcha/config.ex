@@ -22,7 +22,8 @@ defmodule Rucaptcha.Config do
       Defaults to `:png`.
     * `:case_sensitive` - keep the generated text in its original case.
       When `false` the text is downcased. Defaults to `false`.
-    * `:size` - one of the preset sizes below. Defaults to `:default`.
+    * `:size` - one of the preset sizes below, or a `{width, height}` tuple.
+      Defaults to `:default`.
 
   ## Sizes
 
@@ -34,9 +35,13 @@ defmodule Rucaptcha.Config do
   | `:small`   | 150x50  |
   | `:large`   | 300x100 |
 
-  Sizes are fixed on purpose: the characters are scaled from the canvas height,
-  so an arbitrary width or height would either clip the text or leave it tiny in
-  a large frame.
+  A tuple skips the presets and goes straight to the canvas:
+
+      Rucaptcha.generate(size: {260, 80})
+
+  Width must be `64..1024` and height `32..512`. The characters are scaled from
+  the height, so a very wide and short canvas packs them together while a tall
+  one stretches them.
 
   """
 
@@ -55,7 +60,7 @@ defmodule Rucaptcha.Config do
           height: pos_integer()
         }
 
-  @type size :: :default | :narrow | :compact | :small | :large
+  @type size :: :default | :narrow | :compact | :small | :large | {pos_integer(), pos_integer()}
 
   defstruct length: 5,
             difficulty: 3,
@@ -75,6 +80,11 @@ defmodule Rucaptcha.Config do
     small: {150, 50},
     large: {300, 100}
   }
+
+  @min_width 64
+  @max_width 1024
+  @min_height 32
+  @max_height 512
 
   @keys [:length, :difficulty, :line, :noise, :circle, :format, :case_sensitive, :size]
   @formats %{
@@ -140,6 +150,11 @@ defmodule Rucaptcha.Config do
     end
   end
 
+  defp normalize_size(%{size: {width, height}} = config)
+       when is_integer(width) and is_integer(height) do
+    %{config | width: width, height: height}
+  end
+
   defp normalize_size(%{size: size} = config) do
     case Map.fetch(@sizes, size) do
       {:ok, {width, height}} ->
@@ -150,6 +165,34 @@ defmodule Rucaptcha.Config do
           {preset, {width, height}} -> %{config | size: preset, width: width, height: height}
           nil -> config
         end
+    end
+  end
+
+  defp validate_size!({width, height}) when is_integer(width) and is_integer(height) do
+    validate_dimension!(:width, width, @min_width, @max_width)
+    validate_dimension!(:height, height, @min_height, @max_height)
+  end
+
+  defp validate_size!(size) when is_atom(size) do
+    unless Map.has_key?(@sizes, size) do
+      presets = @sizes |> Map.keys() |> Enum.sort() |> Enum.map_join(", ", &inspect/1)
+
+      raise ArgumentError,
+            "size must be one of #{presets} or a {width, height} tuple, got: #{inspect(size)}"
+    end
+  end
+
+  defp validate_size!(size) do
+    presets = @sizes |> Map.keys() |> Enum.sort() |> Enum.map_join(", ", &inspect/1)
+
+    raise ArgumentError,
+          "size must be one of #{presets} or a {width, height} tuple, got: #{inspect(size)}"
+  end
+
+  defp validate_dimension!(name, value, min, max) do
+    unless value in min..max do
+      raise ArgumentError,
+            "size #{name} must be between #{min} and #{max}, got: #{inspect(value)}"
     end
   end
 
@@ -164,12 +207,7 @@ defmodule Rucaptcha.Config do
             "difficulty must be between 1 and 10, got: #{inspect(config.difficulty)}"
     end
 
-    unless Map.has_key?(@sizes, config.size) do
-      presets = @sizes |> Map.keys() |> Enum.sort() |> Enum.map_join(", ", &inspect/1)
-
-      raise ArgumentError,
-            "size must be one of #{presets}, got: #{inspect(config.size)}"
-    end
+    validate_size!(config.size)
 
     unless config.format in [:png, :jpeg, :webp] do
       raise ArgumentError,
