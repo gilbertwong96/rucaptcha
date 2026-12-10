@@ -13,7 +13,9 @@ defmodule Rucaptcha.MixProject do
       deps: deps(),
       description: "Captcha image generator powered by a Rust NIF",
       package: package(),
-      docs: docs()
+      docs: docs(),
+      dialyzer: [plt_add_apps: [:ex_unit]],
+      aliases: aliases()
     ]
   end
 
@@ -21,8 +23,20 @@ defmodule Rucaptcha.MixProject do
     [extra_applications: [:logger]]
   end
 
+  def cli do
+    [
+      preferred_envs: [ci: :test]
+    ]
+  end
+
   defp deps do
     [
+      {:credo, "~> 1.7", only: [:dev, :test], runtime: false},
+      {:dialyxir, "~> 1.4", only: [:dev, :test], runtime: false},
+      {:ex_dna, "~> 1.5", only: [:dev, :test], runtime: false},
+      {:ex_slop, "~> 0.4", only: [:dev, :test], runtime: false},
+      {:reach, "~> 2.2", only: [:dev, :test], runtime: false},
+      {:vibe_kit, "~> 0.1", only: [:dev, :test], runtime: false},
       {:rustler, "~> 0.38", runtime: false},
       {:ex_doc, "~> 0.40", only: :dev, runtime: false}
     ]
@@ -51,6 +65,34 @@ defmodule Rucaptcha.MixProject do
       main: "Rucaptcha",
       source_ref: "v#{@version}",
       source_url: @source_url
+    ]
+  end
+
+  defp aliases() do
+    [
+      ci: elixir_checks() ++ rust_checks()
+    ]
+  end
+
+  defp elixir_checks() do
+    [
+      "compile --warnings-as-errors",
+      "format --check-formatted",
+      "test",
+      "credo --strict",
+      "dialyzer",
+      "ex_dna --max-clones 0",
+      "reach.check --arch --smells"
+    ]
+  end
+
+  defp rust_checks() do
+    manifest = "native/rucaptcha_nif/Cargo.toml"
+
+    [
+      "cmd -- cargo fmt --manifest-path #{manifest} --check",
+      "cmd -- cargo clippy --manifest-path #{manifest} --all-targets -- -D warnings",
+      "cmd -- cargo test --manifest-path #{manifest}"
     ]
   end
 end

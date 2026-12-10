@@ -96,6 +96,17 @@ so a wide short canvas packs them together and a tall one stretches them.
 
 Invalid options raise `ArgumentError`.
 
+## Development
+
+```sh
+mix deps.get
+mix ci
+```
+
+`mix ci` is the full gate: warnings as errors, format check, tests, Credo (with
+ExSlop), Dialyzer, ExDNA, Reach, then `cargo fmt --check`, `cargo clippy -D
+warnings` and `cargo test` for the NIF.
+
 ## Security
 
 All image captchas can be solved by OCR eventually. As the original project puts it, the observed

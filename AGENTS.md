@@ -1,0 +1,49 @@
+# rucaptcha
+
+Captcha image generator: a Rust NIF renders and encodes the image, Elixir owns
+the public API and option validation.
+
+## Layout
+
+- `lib/rucaptcha.ex` - public API (`generate/1`, `validate/1`, `valid?/1`)
+- `lib/rucaptcha/config.ex` - option normalization and range validation
+- `lib/rucaptcha/native.ex` - NIF stubs
+- `native/rucaptcha_nif/src/captcha.rs` - drawing and encoding
+- `native/rucaptcha_nif/src/lib.rs` - NIF entry points
+- `native/rucaptcha_nif/fonts/` - embedded fonts
+
+Elixir validates options before they reach the NIF; the Rust side clamps as a
+last resort, so a direct NIF call cannot panic.
+
+## Commands
+
+```sh
+mix deps.get
+mix ci
+```
+
+`mix ci` runs the Elixir gate (compile with warnings as errors, format, tests,
+Credo, Dialyzer, ExDNA, Reach) followed by the Rust gate (`cargo fmt --check`,
+`cargo clippy -D warnings`, `cargo test`).
+
+Individual steps:
+
+```sh
+mix test
+mix credo --strict
+cd native/rucaptcha_nif && cargo test
+```
+
+## Style
+
+- No `any`-style escapes: invalid options raise `ArgumentError` with a message
+  naming the offending value.
+- Tests assert on decoded image properties (size, channels, alpha), not on
+  fixture files.
+- Keep the Rust drawing code dependency-light; the encoder choice is deliberate
+  (PNG paeth, JPEG 4:4:4 via `jpeg-encoder`).
+
+## VibeKit quality gate
+
+`mix ci` is the full validation suite; the project keeps VibeKit's strict
+defaults (warnings as errors, Credo + ExSlop, Dialyzer, ExDNA, Reach).
