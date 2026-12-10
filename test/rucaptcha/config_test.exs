@@ -1,0 +1,58 @@
+defmodule Rucaptcha.ConfigTest do
+  use ExUnit.Case, async: true
+
+  alias Rucaptcha.Config
+
+  describe "new/1" do
+    test "fills in the defaults" do
+      assert %Config{
+               length: 5,
+               difficulty: 3,
+               line: true,
+               noise: false,
+               circle: true,
+               format: :png,
+               case_sensitive: false
+             } = Config.new()
+    end
+
+    test "overrides defaults with the given options" do
+      config = Config.new(length: 7, difficulty: 9, line: false, format: :webp)
+
+      assert config.length == 7
+      assert config.difficulty == 9
+      assert config.line == false
+      assert config.format == :webp
+    end
+
+    test "accepts a map" do
+      assert %Config{length: 3} = Config.new(%{length: 3})
+    end
+
+    test "accepts string keys" do
+      assert %Config{length: 3, format: :jpeg} = Config.new(%{"length" => 3, "format" => "jpeg"})
+    end
+
+    test "rejects unknown options" do
+      assert_raise ArgumentError, fn -> Config.new(lenght: 3) end
+    end
+
+    test "rejects a length outside 3..7" do
+      assert_raise ArgumentError, ~r/length/, fn -> Config.new(length: 2) end
+      assert_raise ArgumentError, ~r/length/, fn -> Config.new(length: 8) end
+    end
+
+    test "rejects a difficulty outside 1..10" do
+      assert_raise ArgumentError, ~r/difficulty/, fn -> Config.new(difficulty: 0) end
+      assert_raise ArgumentError, ~r/difficulty/, fn -> Config.new(difficulty: 11) end
+    end
+
+    test "rejects an unsupported format" do
+      assert_raise ArgumentError, ~r/format/, fn -> Config.new(format: :gif) end
+    end
+
+    test "rejects non boolean switches" do
+      assert_raise ArgumentError, ~r/line/, fn -> Config.new(line: "yes") end
+    end
+  end
+end
