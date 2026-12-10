@@ -156,17 +156,24 @@ defmodule Rucaptcha.Config do
   end
 
   defp normalize_size(%{size: size} = config) do
-    case Map.fetch(@sizes, size) do
-      {:ok, {width, height}} ->
-        %{config | size: size, width: width, height: height}
-
-      :error ->
-        case Enum.find(@sizes, fn {preset, _} -> Atom.to_string(preset) == size end) do
-          {preset, {width, height}} -> %{config | size: preset, width: width, height: height}
-          nil -> config
-        end
+    case fetch_preset(size) do
+      {preset, {width, height}} -> %{config | size: preset, width: width, height: height}
+      nil -> config
     end
   end
+
+  defp fetch_preset(size) when is_binary(size) do
+    Enum.find(@sizes, fn {preset, _} -> Atom.to_string(preset) == size end)
+  end
+
+  defp fetch_preset(size) when is_atom(size) do
+    case Map.fetch(@sizes, size) do
+      {:ok, dimensions} -> {size, dimensions}
+      :error -> nil
+    end
+  end
+
+  defp fetch_preset(_size), do: nil
 
   defp validate_size!({width, height}) when is_integer(width) and is_integer(height) do
     validate_dimension!(:width, width, @min_width, @max_width)
