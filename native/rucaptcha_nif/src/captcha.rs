@@ -2,6 +2,7 @@ use ab_glyph::FontRef;
 use image::codecs::png::{CompressionType, FilterType, PngEncoder};
 use image::{ImageBuffer, ImageFormat, Rgba};
 use imageproc::drawing::{draw_cubic_bezier_curve_mut, draw_filled_ellipse_mut, draw_text_mut};
+use jpeg_encoder::SamplingFactor;
 use rand::rngs::SmallRng;
 use rand::{Rng, RngExt, SeedableRng};
 use rand_distr::{Distribution, Normal};
@@ -33,6 +34,8 @@ const COLORS: [Rgba<u8>; 14] = [
     Rgba([216, 219, 2, 255]),
     Rgba([50, 50, 50, 255]),
 ];
+
+const JPEG_QUALITY: u8 = 75;
 
 const SCALE_SM: f32 = 32.0;
 const SCALE_MD: f32 = 45.0;
@@ -289,14 +292,24 @@ fn encode(canvas: Canvas, format: Format) -> Vec<u8> {
                 .expect("failed to encode the captcha image");
         }
         Format::Jpeg => {
-            // JPEG has no alpha channel.
-            let opaque = ImageBuffer::from_fn(canvas.width(), canvas.height(), |x, y| {
-                let pixel = canvas.get_pixel(x, y);
-                image::Rgb([pixel[0], pixel[1], pixel[2]])
-            });
+            // JPEG has no alpha channel, and jpeg-encoder is twice as fast as
+            // the one in image.
+            let mut rgb = Vec::with_capacity(canvas.len() / 4 * 3);
+            for pixel in canvas.as_raw().as_chunks::<4>().0 {
+                rgb.extend_from_slice(&pixel[..3]);
+            }
 
-            opaque
-                .write_to(&mut Cursor::new(&mut bytes), ImageFormat::Jpeg)
+            let mut encoder = jpeg_encoder::Encoder::new(&mut bytes, JPEG_QUALITY);
+            // Without this the encoder drops to 4:2:0, which smears the thin
+            // interference lines the captcha leans on.
+            encoder.set_sampling_factor(SamplingFactor::F_1_1);
+            encoder
+                .encode(
+                    &rgb,
+                    canvas.width() as u16,
+                    canvas.height() as u16,
+                    jpeg_encoder::ColorType::Rgb,
+                )
                 .expect("failed to encode the captcha image");
         }
         Format::WebP => {
@@ -377,6 +390,22 @@ mod tests {
     }
 
     #[test]
+    fn jpeg_keeps_the_colours() {
+        let (_, canvas) = CaptchaBuilder::new().render();
+        let jpeg = encode(canvas.clone(), Format::Jpeg);
+        let decoded = image::load_from_memory(&jpeg)
+            .expect("jpeg does not decode")
+            .to_rgb8();
+
+        // A channel swap or a wrong row stride would throw these apart.
+        for channel in 0..3 {
+            let error = mean_abs_error(&canvas, &decoded, channel);
+
+            assert!(error < 15.0, "channel {channel} drifted by {error}");
+        }
+    }
+
+    #[test]
     fn noise_repaints_the_background() {
         let clean = CaptchaBuilder::new().noise(false).render().1;
         let noisy = CaptchaBuilder::new().noise(true).difficulty(10).render().1;
@@ -425,6 +454,20 @@ mod tests {
                 }
             }
         }
+    }
+
+    fn mean_abs_error(
+        canvas: &Canvas,
+        decoded: &ImageBuffer<image::Rgb<u8>, Vec<u8>>,
+        channel: usize,
+    ) -> f64 {
+        let total: f64 = canvas
+            .pixels()
+            .zip(decoded.pixels())
+            .map(|(a, b)| (a.0[channel] as f64 - b.0[channel] as f64).abs())
+            .sum();
+
+        total / (canvas.width() * canvas.height()) as f64
     }
 
     fn white_ratio(canvas: &Canvas) -> f64 {
