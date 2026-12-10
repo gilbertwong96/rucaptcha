@@ -37,6 +37,10 @@ const COLORS: [Rgba<u8>; 14] = [
 
 const JPEG_QUALITY: u8 = 75;
 
+/// The font sizes below are tuned for this height, everything else scales from it.
+const REFERENCE_HEIGHT: f32 = 70.0;
+const TOP_RATIO: f32 = 8.0 / REFERENCE_HEIGHT;
+
 const SCALE_SM: f32 = 32.0;
 const SCALE_MD: f32 = 45.0;
 const SCALE_LG: f32 = 55.0;
@@ -129,6 +133,16 @@ impl CaptchaBuilder {
         self
     }
 
+    pub fn width(mut self, width: u32) -> Self {
+        self.width = width.clamp(64, 1024);
+        self
+    }
+
+    pub fn height(mut self, height: u32) -> Self {
+        self.height = height.clamp(32, 512);
+        self
+    }
+
     pub fn format(mut self, format: Format) -> Self {
         self.format = format;
         self
@@ -170,18 +184,22 @@ impl CaptchaBuilder {
     }
 
     fn draw_characters(&self, text: &str, canvas: &mut Canvas, rng: &mut impl Rng) {
-        let step = (canvas.width() - 20) / text.len() as u32;
-        let top = canvas.height() / 3 - 15;
+        let height = canvas.height() as f32;
+        let step = (canvas.width().saturating_sub(20)) / text.len() as u32;
+        let top = (height * TOP_RATIO).round() as u32;
 
+        // Glyphs are sized from the canvas height so every preset looks like the
+        // same design at a different scale.
         let scale = match text.len() {
             1..=3 => SCALE_LG,
             4..=5 => SCALE_MD,
             _ => SCALE_SM,
-        };
+        } * (height / REFERENCE_HEIGHT);
 
-        let height = canvas.height() as f32;
         let xscale = scale - rng.random_range(0.0..scale * 0.2);
         let yscale = height - rng.random_range(0.0..height * 0.2);
+        // Narrow canvases would otherwise pile the glyphs on top of each other.
+        let xscale = xscale.min(step as f32 * 1.15);
 
         let text_colors = colors(text.len(), rng);
         let background_colors = colors(text.len(), rng);
@@ -267,8 +285,8 @@ fn draw_interference_ellipse(
 ) {
     for _ in 0..amount {
         let radius = rng.random_range(10..20);
-        let x = rng.random_range(0..canvas.width() - 25) as i32;
-        let y = rng.random_range(0..canvas.height() - 15) as i32;
+        let x = rng.random_range(0..canvas.width().saturating_sub(25).max(1)) as i32;
+        let y = rng.random_range(0..canvas.height().saturating_sub(15).max(1)) as i32;
 
         draw_filled_ellipse_mut(canvas, (x, y), radius, radius, color);
     }
@@ -358,6 +376,32 @@ mod tests {
         assert_eq!(CaptchaBuilder::new().length(42).build().text.len(), 10);
         assert_eq!(CaptchaBuilder::new().difficulty(0).difficulty, 1);
         assert_eq!(CaptchaBuilder::new().difficulty(42).difficulty, 10);
+    }
+
+    #[test]
+    fn draws_every_preset_size() {
+        for (width, height) in [(220, 70), (200, 70), (200, 50), (150, 50), (300, 100)] {
+            let image = CaptchaBuilder::new()
+                .width(width)
+                .height(height)
+                .build()
+                .image;
+            let decoded = image::load_from_memory(&image).expect("image does not decode");
+
+            assert_eq!(
+                (decoded.width(), decoded.height()),
+                (width, height),
+                "{width}x{height} did not render"
+            );
+        }
+    }
+
+    #[test]
+    fn clamps_absurd_sizes() {
+        let image = CaptchaBuilder::new().width(1).height(1).build().image;
+        let decoded = image::load_from_memory(&image).expect("image does not decode");
+
+        assert_eq!((decoded.width(), decoded.height()), (64, 32));
     }
 
     #[test]

@@ -51,6 +51,23 @@ defmodule Rucaptcha.ConfigTest do
       assert_raise ArgumentError, ~r/format/, fn -> Config.new(format: :gif) end
     end
 
+    test "resolves the size preset into width and height" do
+      assert %Config{width: 220, height: 70} = Config.new()
+      assert %Config{width: 200, height: 70} = Config.new(size: :narrow)
+      assert %Config{width: 200, height: 50} = Config.new(size: :compact)
+      assert %Config{width: 150, height: 50} = Config.new(size: :small)
+      assert %Config{width: 300, height: 100} = Config.new(size: :large)
+    end
+
+    test "accepts the size as a string" do
+      assert %Config{width: 300, height: 100, size: :large} = Config.new(size: "large")
+    end
+
+    test "rejects an unknown size preset" do
+      assert_raise ArgumentError, ~r/size/, fn -> Config.new(size: :huge) end
+      assert_raise ArgumentError, ~r/size/, fn -> Config.new(size: {200, 70}) end
+    end
+
     test "rejects non boolean switches" do
       assert_raise ArgumentError, ~r/line/, fn -> Config.new(line: "yes") end
     end

@@ -22,6 +22,21 @@ defmodule Rucaptcha.Config do
       Defaults to `:png`.
     * `:case_sensitive` - keep the generated text in its original case.
       When `false` the text is downcased. Defaults to `false`.
+    * `:size` - one of the preset sizes below. Defaults to `:default`.
+
+  ## Sizes
+
+  | Preset     | Pixels  |
+  | ---------- | ------- |
+  | `:default` | 220x70  |
+  | `:narrow`  | 200x70  |
+  | `:compact` | 200x50  |
+  | `:small`   | 150x50  |
+  | `:large`   | 300x100 |
+
+  Sizes are fixed on purpose: the characters are scaled from the canvas height,
+  so an arbitrary width or height would either clip the text or leave it tiny in
+  a large frame.
 
   """
 
@@ -34,8 +49,13 @@ defmodule Rucaptcha.Config do
           noise: boolean(),
           circle: boolean(),
           format: format(),
-          case_sensitive: boolean()
+          case_sensitive: boolean(),
+          size: size(),
+          width: pos_integer(),
+          height: pos_integer()
         }
+
+  @type size :: :default | :narrow | :compact | :small | :large
 
   defstruct length: 5,
             difficulty: 3,
@@ -43,9 +63,20 @@ defmodule Rucaptcha.Config do
             noise: false,
             circle: true,
             format: :png,
-            case_sensitive: false
+            case_sensitive: false,
+            size: :default,
+            width: 220,
+            height: 70
 
-  @keys [:length, :difficulty, :line, :noise, :circle, :format, :case_sensitive]
+  @sizes %{
+    default: {220, 70},
+    narrow: {200, 70},
+    compact: {200, 50},
+    small: {150, 50},
+    large: {300, 100}
+  }
+
+  @keys [:length, :difficulty, :line, :noise, :circle, :format, :case_sensitive, :size]
   @formats %{
     :png => :png,
     :jpeg => :jpeg,
@@ -69,6 +100,7 @@ defmodule Rucaptcha.Config do
     |> Map.merge(global_opts())
     |> Map.merge(Map.new(options!(opts)))
     |> normalize_format()
+    |> normalize_size()
     |> then(&struct!(__MODULE__, &1))
     |> validate!()
   end
@@ -108,6 +140,19 @@ defmodule Rucaptcha.Config do
     end
   end
 
+  defp normalize_size(%{size: size} = config) do
+    case Map.fetch(@sizes, size) do
+      {:ok, {width, height}} ->
+        %{config | size: size, width: width, height: height}
+
+      :error ->
+        case Enum.find(@sizes, fn {preset, _} -> Atom.to_string(preset) == size end) do
+          {preset, {width, height}} -> %{config | size: preset, width: width, height: height}
+          nil -> config
+        end
+    end
+  end
+
   defp validate!(config) do
     unless config.length in 3..7 do
       raise ArgumentError,
@@ -117,6 +162,13 @@ defmodule Rucaptcha.Config do
     unless config.difficulty in 1..10 do
       raise ArgumentError,
             "difficulty must be between 1 and 10, got: #{inspect(config.difficulty)}"
+    end
+
+    unless Map.has_key?(@sizes, config.size) do
+      presets = @sizes |> Map.keys() |> Enum.sort() |> Enum.map_join(", ", &inspect/1)
+
+      raise ArgumentError,
+            "size must be one of #{presets}, got: #{inspect(config.size)}"
     end
 
     unless config.format in [:png, :jpeg, :webp] do

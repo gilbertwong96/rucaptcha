@@ -70,6 +70,18 @@ Options given to `generate/1` win over the global ones.
 | `:circle`        | boolean                    | `true`  |
 | `:format`        | `:png`, `:jpeg`, `:webp`   | `:png`  |
 | `:case_sensitive`| boolean                    | `false` |
+| `:size`          | see below                  | `:default` |
+
+Sizes are presets rather than free width and height, because the characters are
+scaled from the canvas height:
+
+| Preset     | Pixels  |
+| ---------- | ------- |
+| `:default` | 220x70  |
+| `:narrow`  | 200x70  |
+| `:compact` | 200x50  |
+| `:small`   | 150x50  |
+| `:large`   | 300x100 |
 
 `:difficulty` only scales the noise layer, so it does nothing unless `:noise` is on.
 `:case_sensitive` is about the returned text: when `false` it is downcased.

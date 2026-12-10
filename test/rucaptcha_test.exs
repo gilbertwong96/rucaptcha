@@ -65,6 +65,24 @@ defmodule RucaptchaTest do
       assert %Rucaptcha{format: :webp} = Rucaptcha.generate(format: "webp")
     end
 
+    test "renders every size preset" do
+      presets = [
+        default: {220, 70},
+        narrow: {200, 70},
+        compact: {200, 50},
+        small: {150, 50},
+        large: {300, 100}
+      ]
+
+      for {size, {width, height}} <- presets do
+        captcha = Rucaptcha.generate(size: size)
+
+        assert <<@png_signature, _length::32, "IHDR", w::32, h::32, _::binary>> = captcha.image
+        assert {w, h} == {width, height}, "#{size} rendered as #{w}x#{h}"
+        assert String.length(captcha.text) == 5
+      end
+    end
+
     test "renders without interference when everything is switched off" do
       captcha = Rucaptcha.generate(line: false, noise: false, circle: false, length: 4)
 

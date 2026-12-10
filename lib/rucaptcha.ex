@@ -48,7 +48,9 @@ defmodule Rucaptcha do
         config.line,
         config.noise,
         config.circle,
-        Atom.to_string(config.format)
+        Atom.to_string(config.format),
+        config.width,
+        config.height
       )
 
     %__MODULE__{
