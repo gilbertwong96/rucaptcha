@@ -138,6 +138,16 @@ impl CaptchaBuilder {
     }
 
     pub fn build(self) -> Captcha {
+        let format = self.format;
+        let (text, canvas) = self.render();
+
+        Captcha {
+            text,
+            image: encode(&canvas, format),
+        }
+    }
+
+    fn render(self) -> (String, Canvas) {
         let mut rng = rand::rng();
         let text = random_text(self.length, &mut rng);
         let mut canvas =
@@ -154,10 +164,7 @@ impl CaptchaBuilder {
             );
         }
 
-        Captcha {
-            text,
-            image: encode(&canvas, self.format),
-        }
+        (text, canvas)
     }
 
     fn draw_characters(&self, text: &str, canvas: &mut Canvas, rng: &mut impl Rng) {
