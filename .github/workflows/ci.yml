@@ -1,0 +1,122 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  ci:
+    name: mix ci (Elixir ${{ matrix.elixir }} / OTP ${{ matrix.otp }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - elixir: "1.18.6"
+            otp: "27"
+          - elixir: "1.19.7"
+            otp: "28"
+          - elixir: "1.20.5"
+            otp: "29"
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: erlef/setup-beam@v1
+        with:
+          otp-version: ${{ matrix.otp }}
+          elixir-version: ${{ matrix.elixir }}
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: native/rucaptcha_nif
+
+      - uses: actions/cache@v6
+        with:
+          path: |
+            deps
+            _build
+          key: mix-${{ runner.os }}-${{ matrix.elixir }}-${{ matrix.otp }}-${{ hashFiles('mix.lock') }}
+          restore-keys: mix-${{ runner.os }}-${{ matrix.elixir }}-${{ matrix.otp }}-
+
+      - run: mix deps.get
+      - run: mix ci
+
+      - if: matrix.elixir == '1.20.5'
+        run: mix hex.build
+
+  minimum-elixir:
+    name: Elixir 1.16 build
+    runs-on: ubuntu-latest
+    env:
+      MIX_ENV: prod
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: erlef/setup-beam@v1
+        with:
+          otp-version: "26"
+          elixir-version: "1.16.3"
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: native/rucaptcha_nif
+
+      - uses: actions/cache@v6
+        with:
+          path: |
+            deps
+            _build
+          key: mix-${{ runner.os }}-1.16.3-26-${{ hashFiles('mix.lock') }}
+          restore-keys: mix-${{ runner.os }}-1.16.3-26-
+
+      # Credo, Dialyzer, ExDNA, ExSlop and Reach all require Elixir 1.18+, so the
+      # oldest supported version is checked against the published dependency set.
+      - run: mix deps.get
+      - run: mix compile --warnings-as-errors
+
+      - run: |
+          mix run -e '
+            captcha = Rucaptcha.generate(size: {200, 60})
+            true = String.length(captcha.text) == 5
+            true = byte_size(captcha.image) > 1000
+            IO.puts("generated #{captcha.text}")
+          '
+
+  macos:
+    name: macOS NIF build
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: erlef/setup-beam@v1
+        with:
+          otp-version: "29"
+          elixir-version: "1.20.5"
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: native/rucaptcha_nif
+
+      - uses: actions/cache@v6
+        with:
+          path: |
+            deps
+            _build
+          key: mix-${{ runner.os }}-1.20.5-29-${{ hashFiles('mix.lock') }}
+          restore-keys: mix-${{ runner.os }}-1.20.5-29-
+
+      - run: mix deps.get
+      - run: mix test

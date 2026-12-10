@@ -1,5 +1,7 @@
 # Rucaptcha
 
+[![CI](https://github.com/gilbertwong96/rucaptcha/actions/workflows/ci.yml/badge.svg)](https://github.com/gilbertwong96/rucaptcha/actions/workflows/ci.yml)
+
 Captcha image generator for Elixir, drawn by a Rust NIF.
 
 A port of [huacnlee/rucaptcha](https://github.com/huacnlee/rucaptcha) without the Rails parts:
