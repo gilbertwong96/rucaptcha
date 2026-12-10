@@ -1,0 +1,352 @@
+use ab_glyph::FontRef;
+use image::{ImageBuffer, ImageFormat, Rgba};
+use imageproc::drawing::{draw_cubic_bezier_curve_mut, draw_filled_ellipse_mut, draw_text_mut};
+use imageproc::noise::gaussian_noise_mut;
+use rand::{Rng, RngExt};
+use std::io::Cursor;
+use std::sync::LazyLock;
+
+type Canvas = ImageBuffer<Rgba<u8>, Vec<u8>>;
+
+const CHARACTERS: [char; 54] = [
+    '2', '3', '4', '5', '6', '7', '8', '9', 'A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'J', 'K', 'M',
+    'N', 'P', 'Q', 'R', 'S', 'T', 'U', 'V', 'W', 'X', 'Y', 'Z', 'a', 'b', 'c', 'd', 'e', 'f', 'g',
+    'h', 'j', 'k', 'm', 'n', 'p', 'q', 'r', 's', 't', 'u', 'v', 'w', 'x', 'y', 'z',
+];
+
+// https://coolors.co/cc0b8f-7c0abe-5700c8-3c2ea4-3d56a8-3fa67e-45bb30-69d003-a0d003-d8db02
+const COLORS: [Rgba<u8>; 14] = [
+    Rgba([197, 166, 3, 255]),
+    Rgba([187, 87, 5, 255]),
+    Rgba([176, 7, 7, 255]),
+    Rgba([186, 9, 56, 255]),
+    Rgba([204, 11, 143, 255]),
+    Rgba([124, 10, 190, 255]),
+    Rgba([87, 0, 200, 255]),
+    Rgba([61, 86, 168, 255]),
+    Rgba([63, 166, 126, 255]),
+    Rgba([69, 187, 48, 255]),
+    Rgba([105, 208, 3, 255]),
+    Rgba([160, 208, 3, 255]),
+    Rgba([216, 219, 2, 255]),
+    Rgba([50, 50, 50, 255]),
+];
+
+const SCALE_SM: f32 = 32.0;
+const SCALE_MD: f32 = 45.0;
+const SCALE_LG: f32 = 55.0;
+
+static FONT_0: LazyLock<FontRef<'static>> = LazyLock::new(|| {
+    FontRef::try_from_slice(include_bytes!("../fonts/FuzzyBubbles-Regular.ttf"))
+        .expect("FuzzyBubbles-Regular.ttf is not a valid font")
+});
+
+static FONT_1: LazyLock<FontRef<'static>> = LazyLock::new(|| {
+    FontRef::try_from_slice(include_bytes!("../fonts/Handlee-Regular.ttf"))
+        .expect("Handlee-Regular.ttf is not a valid font")
+});
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Format {
+    Png,
+    Jpeg,
+    WebP,
+}
+
+impl Format {
+    pub fn parse(format: &str) -> Self {
+        match format {
+            "jpg" | "jpeg" => Format::Jpeg,
+            "webp" => Format::WebP,
+            _ => Format::Png,
+        }
+    }
+
+    fn image_format(self) -> ImageFormat {
+        match self {
+            Format::Png => ImageFormat::Png,
+            Format::Jpeg => ImageFormat::Jpeg,
+            Format::WebP => ImageFormat::WebP,
+        }
+    }
+}
+
+pub struct Captcha {
+    pub text: String,
+    pub image: Vec<u8>,
+}
+
+pub struct CaptchaBuilder {
+    length: usize,
+    width: u32,
+    height: u32,
+    difficulty: usize,
+    line: bool,
+    noise: bool,
+    circle: bool,
+    format: Format,
+}
+
+impl Default for CaptchaBuilder {
+    fn default() -> Self {
+        CaptchaBuilder {
+            length: 4,
+            width: 220,
+            height: 70,
+            difficulty: 5,
+            line: true,
+            noise: false,
+            circle: true,
+            format: Format::Png,
+        }
+    }
+}
+
+impl CaptchaBuilder {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    pub fn length(mut self, length: usize) -> Self {
+        self.length = length.clamp(1, 10);
+        self
+    }
+
+    pub fn difficulty(mut self, difficulty: usize) -> Self {
+        self.difficulty = difficulty.clamp(1, 10);
+        self
+    }
+
+    pub fn line(mut self, line: bool) -> Self {
+        self.line = line;
+        self
+    }
+
+    pub fn noise(mut self, noise: bool) -> Self {
+        self.noise = noise;
+        self
+    }
+
+    pub fn circle(mut self, circle: bool) -> Self {
+        self.circle = circle;
+        self
+    }
+
+    pub fn format(mut self, format: Format) -> Self {
+        self.format = format;
+        self
+    }
+
+    pub fn build(self) -> Captcha {
+        let mut rng = rand::rng();
+        let text = random_text(self.length, &mut rng);
+        let mut canvas =
+            ImageBuffer::from_pixel(self.width, self.height, Rgba([255, 255, 255, 255]));
+
+        self.draw_characters(&text, &mut canvas, &mut rng);
+
+        if self.noise {
+            gaussian_noise_mut(
+                &mut canvas,
+                (self.difficulty - 1) as f64,
+                ((10 * self.difficulty) - 10) as f64,
+                rng.random::<u64>(),
+            );
+        }
+
+        Captcha {
+            text,
+            image: encode(&canvas, self.format),
+        }
+    }
+
+    fn draw_characters(&self, text: &str, canvas: &mut Canvas, rng: &mut impl Rng) {
+        let step = (canvas.width() - 20) / text.len() as u32;
+        let top = canvas.height() / 3 - 15;
+
+        let scale = match text.len() {
+            1..=3 => SCALE_LG,
+            4..=5 => SCALE_MD,
+            _ => SCALE_SM,
+        };
+
+        let height = canvas.height() as f32;
+        let xscale = scale - rng.random_range(0.0..scale * 0.2);
+        let yscale = height - rng.random_range(0.0..height * 0.2);
+
+        let text_colors = colors(text.len(), rng);
+        let background_colors = colors(text.len(), rng);
+
+        // Background first, so the characters stay on top of it.
+        if self.circle {
+            for color in &background_colors {
+                if self.line {
+                    draw_interference_line(1, canvas, *color, rng);
+                }
+
+                draw_interference_ellipse(1, canvas, *color, rng);
+            }
+        }
+
+        let font = match rng.random_range(0..2) {
+            0 => &*FONT_0,
+            _ => &*FONT_1,
+        };
+
+        for (i, character) in text.chars().enumerate() {
+            let color = text_colors[i];
+
+            for j in 0..rng.random_range(1..4) {
+                let offset = j * rng.random_range(0..2);
+
+                draw_text_mut(
+                    canvas,
+                    color,
+                    10 + offset + (i as u32 * step) as i32,
+                    top as i32,
+                    ab_glyph::PxScale {
+                        x: xscale + offset as f32,
+                        y: yscale,
+                    },
+                    font,
+                    &character.to_string(),
+                );
+            }
+        }
+    }
+}
+
+fn random_text(length: usize, rng: &mut impl Rng) -> String {
+    (0..length)
+        .map(|_| CHARACTERS[rng.random_range(0..CHARACTERS.len())])
+        .collect()
+}
+
+fn colors(length: usize, rng: &mut impl Rng) -> Vec<Rgba<u8>> {
+    let start = rng.random_range(0..COLORS.len());
+
+    (0..length)
+        .map(|i| COLORS[(start + i) % COLORS.len()])
+        .collect()
+}
+
+fn draw_interference_line(amount: usize, canvas: &mut Canvas, color: Rgba<u8>, rng: &mut impl Rng) {
+    let width = canvas.width() as f32;
+    let height = canvas.height() as f32;
+
+    for _ in 0..amount {
+        let start = (5.0, rng.random_range(5.0..height / 2.0));
+        let end = (width - 5.0, rng.random_range(5.0..height - 5.0));
+        let control_1 = (
+            rng.random_range(width / 6.0..width / 4.0 * 3.0),
+            rng.random_range(5.0..height - 5.0),
+        );
+        let control_2 = (
+            rng.random_range(width / 12.0..width / 12.0 * 3.0),
+            rng.random_range(5.0..height - 5.0),
+        );
+
+        draw_cubic_bezier_curve_mut(canvas, start, end, control_1, control_2, color);
+    }
+}
+
+fn draw_interference_ellipse(
+    amount: usize,
+    canvas: &mut Canvas,
+    color: Rgba<u8>,
+    rng: &mut impl Rng,
+) {
+    for _ in 0..amount {
+        let radius = rng.random_range(10..20);
+        let x = rng.random_range(0..canvas.width() - 25) as i32;
+        let y = rng.random_range(0..canvas.height() - 15) as i32;
+
+        draw_filled_ellipse_mut(canvas, (x, y), radius, radius, color);
+    }
+}
+
+fn encode(canvas: &Canvas, format: Format) -> Vec<u8> {
+    let mut bytes = Vec::new();
+
+    if format == Format::Jpeg {
+        // JPEG has no alpha channel.
+        let opaque = ImageBuffer::from_fn(canvas.width(), canvas.height(), |x, y| {
+            let pixel = canvas.get_pixel(x, y);
+            image::Rgb([pixel[0], pixel[1], pixel[2]])
+        });
+
+        opaque
+            .write_to(&mut Cursor::new(&mut bytes), ImageFormat::Jpeg)
+            .expect("failed to encode the captcha image");
+    } else {
+        canvas
+            .write_to(&mut Cursor::new(&mut bytes), format.image_format())
+            .expect("failed to encode the captcha image");
+    }
+
+    bytes
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parses_formats() {
+        assert_eq!(Format::parse("png"), Format::Png);
+        assert_eq!(Format::parse("jpg"), Format::Jpeg);
+        assert_eq!(Format::parse("jpeg"), Format::Jpeg);
+        assert_eq!(Format::parse("webp"), Format::WebP);
+        assert_eq!(Format::parse("gif"), Format::Png);
+    }
+
+    #[test]
+    fn clamps_out_of_range_options() {
+        assert_eq!(CaptchaBuilder::new().length(0).build().text.len(), 1);
+        assert_eq!(CaptchaBuilder::new().length(42).build().text.len(), 10);
+        assert_eq!(CaptchaBuilder::new().difficulty(0).difficulty, 1);
+        assert_eq!(CaptchaBuilder::new().difficulty(42).difficulty, 10);
+    }
+
+    #[test]
+    fn draws_the_requested_length() {
+        assert_eq!(CaptchaBuilder::new().length(6).build().text.len(), 6);
+    }
+
+    #[test]
+    fn encodes_every_format() {
+        let png = CaptchaBuilder::new().build().image;
+        assert!(png.starts_with(&[0x89, b'P', b'N', b'G']));
+
+        let jpeg = CaptchaBuilder::new().format(Format::Jpeg).build().image;
+        assert!(jpeg.starts_with(&[0xFF, 0xD8, 0xFF]));
+
+        let webp = CaptchaBuilder::new().format(Format::WebP).build().image;
+        assert!(webp.starts_with(b"RIFF"));
+        assert_eq!(&webp[8..12], b"WEBP");
+    }
+
+    #[test]
+    fn survives_every_combination() {
+        for length in 3..=7 {
+            for difficulty in [1, 5, 10] {
+                for line in [true, false] {
+                    for noise in [true, false] {
+                        for circle in [true, false] {
+                            let captcha = CaptchaBuilder::new()
+                                .length(length)
+                                .difficulty(difficulty)
+                                .line(line)
+                                .noise(noise)
+                                .circle(circle)
+                                .build();
+
+                            assert_eq!(captcha.text.len(), length);
+                            assert!(captcha.image.starts_with(&[0x89, b'P', b'N', b'G']));
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
