@@ -13,6 +13,7 @@ ab_glyph = "0.2"
 image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp"] }
 imageproc = { version = "0.27", default-features = false, features = ["text"] }
 rand = "0.10"
+rand_distr = "0.6"
 rustler = "0.39"
 
 [profile.release]

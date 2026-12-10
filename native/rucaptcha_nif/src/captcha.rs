@@ -1,8 +1,9 @@
 use ab_glyph::FontRef;
 use image::{ImageBuffer, ImageFormat, Rgba};
 use imageproc::drawing::{draw_cubic_bezier_curve_mut, draw_filled_ellipse_mut, draw_text_mut};
-use imageproc::noise::gaussian_noise_mut;
-use rand::{Rng, RngExt};
+use rand::rngs::SmallRng;
+use rand::{Rng, RngExt, SeedableRng};
+use rand_distr::{Distribution, Normal};
 use std::io::Cursor;
 use std::sync::LazyLock;
 
@@ -156,13 +157,18 @@ impl CaptchaBuilder {
         self.draw_characters(&text, &mut canvas, &mut rng);
 
         if self.noise {
-            gaussian_noise_mut(
+            let spread = ((10 * self.difficulty) - 10) as f64;
+            add_grain(
                 &mut canvas,
                 (self.difficulty - 1) as f64,
-                ((10 * self.difficulty) - 10) as f64,
+                spread,
                 rng.random::<u64>(),
             );
         }
+
+        // imageproc's blend rounds a few antialiased pixels to alpha 254, and a
+        // captcha has no reason to be translucent.
+        canvas.pixels_mut().for_each(|pixel| pixel.0[3] = 255);
 
         (text, canvas)
     }
@@ -272,6 +278,23 @@ fn draw_interference_ellipse(
     }
 }
 
+/// Independent gaussian sample per colour channel, leaving alpha alone.
+///
+/// `imageproc::noise::gaussian_noise_mut` does the same but seeds a ChaCha
+/// generator and also perturbs alpha, which made noisy captchas translucent.
+fn add_grain(canvas: &mut Canvas, mean: f64, stddev: f64, seed: u64) {
+    let normal = Normal::new(mean, stddev).expect("invalid noise spread");
+    let mut rng = SmallRng::seed_from_u64(seed);
+
+    for pixel in canvas.pixels_mut() {
+        for channel in &mut pixel.0[..3] {
+            *channel = (*channel as f64 + normal.sample(&mut rng))
+                .clamp(0.0, 255.0)
+                .round() as u8;
+        }
+    }
+}
+
 fn encode(canvas: &Canvas, format: Format) -> Vec<u8> {
     let mut bytes = Vec::new();
 
@@ -334,6 +357,33 @@ mod tests {
     }
 
     #[test]
+    fn noise_repaints_the_background() {
+        let clean = CaptchaBuilder::new().noise(false).render().1;
+        let noisy = CaptchaBuilder::new().noise(true).difficulty(10).render().1;
+
+        let clean_white = white_ratio(&clean);
+        let noisy_white = white_ratio(&noisy);
+
+        assert!(
+            clean_white > 0.2,
+            "clean render is already dark: {clean_white}"
+        );
+        assert!(
+            noisy_white < clean_white * 0.5,
+            "noise barely touched the image: {noisy_white} vs {clean_white}"
+        );
+    }
+
+    #[test]
+    fn noise_keeps_every_pixel_opaque() {
+        let canvas = CaptchaBuilder::new().noise(true).difficulty(10).render().1;
+
+        let translucent = canvas.pixels().filter(|p| p.0[3] != 255).count();
+
+        assert_eq!(translucent, 0, "{translucent} pixels are not opaque");
+    }
+
+    #[test]
     fn survives_every_combination() {
         for length in 3..=7 {
             for difficulty in [1, 5, 10] {
@@ -355,5 +405,13 @@ mod tests {
                 }
             }
         }
+    }
+
+    fn white_ratio(canvas: &Canvas) -> f64 {
+        let white = canvas
+            .pixels()
+            .filter(|p| p.0 == [255, 255, 255, 255])
+            .count();
+        white as f64 / (canvas.width() * canvas.height()) as f64
     }
 }
