@@ -497,7 +497,6 @@ dependencies = [
  "imageproc",
  "jpeg-encoder",
  "rand",
- "rand_distr",
  "rustler",
 ]
 

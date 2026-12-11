@@ -14,7 +14,6 @@ image = { version = "0.25", default-features = false, features = ["jpeg", "png",
 jpeg-encoder = "0.7"
 imageproc = { version = "0.27", default-features = false }
 rand = "0.10"
-rand_distr = "0.6"
 rustler = "0.39"
 
 [profile.release]

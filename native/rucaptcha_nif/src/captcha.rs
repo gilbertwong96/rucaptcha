@@ -5,7 +5,6 @@ use imageproc::drawing::{draw_cubic_bezier_curve_mut, draw_filled_ellipse_mut};
 use jpeg_encoder::SamplingFactor;
 use rand::rngs::SmallRng;
 use rand::{Rng, RngExt, SeedableRng};
-use rand_distr::{Distribution, Normal};
 use std::collections::HashMap;
 use std::io::{BufWriter, Cursor};
 use std::sync::{Arc, LazyLock};
@@ -37,6 +36,12 @@ const COLORS: [Rgba<u8>; 14] = [
 ];
 
 const JPEG_QUALITY: u8 = 75;
+
+/// Quantile levels per grain table, three of them packed into one 32 bit word.
+const GRAIN_LEVELS: usize = 1024;
+const GRAIN_LEVEL_BITS: u32 = 10;
+const GRAIN_LEVEL_MASK: u32 = GRAIN_LEVELS as u32 - 1;
+const GRAIN_FIXED_POINT: f64 = 256.0;
 
 /// The font sizes below are tuned for this height, everything else scales from it.
 const REFERENCE_HEIGHT: f32 = 70.0;
@@ -168,13 +173,7 @@ impl CaptchaBuilder {
         self.draw_characters(&text, &mut canvas, &mut rng);
 
         if self.noise {
-            let spread = ((10 * self.difficulty) - 10) as f64;
-            add_grain(
-                &mut canvas,
-                (self.difficulty - 1) as f64,
-                spread,
-                rng.random::<u64>(),
-            );
+            add_grain(&mut canvas, self.difficulty, rng.random::<u64>());
         }
 
         // imageproc's blend rounds a few antialiased pixels to alpha 254, and a
@@ -471,16 +470,90 @@ fn encode(canvas: Canvas, format: Format) -> Vec<u8> {
 ///
 /// `imageproc::noise::gaussian_noise_mut` does the same but seeds a ChaCha
 /// generator and also perturbs alpha, which made noisy captchas translucent.
-fn add_grain(canvas: &mut Canvas, mean: f64, stddev: f64, seed: u64) {
-    let normal = Normal::new(mean, stddev).expect("invalid noise spread");
+///
+/// The sample comes from a table of exact normal quantiles rather than a draw
+/// per channel: three levels are picked out of one 32 bit word, and the delta
+/// is applied in integer arithmetic.
+fn add_grain(canvas: &mut Canvas, difficulty: usize, seed: u64) {
+    if difficulty <= 1 {
+        return;
+    }
+
+    let table = &GRAIN_TABLES[difficulty - 1];
     let mut rng = SmallRng::seed_from_u64(seed);
 
     for pixel in canvas.pixels_mut() {
-        for channel in &mut pixel.0[..3] {
-            *channel = (*channel as f64 + normal.sample(&mut rng))
-                .clamp(0.0, 255.0)
-                .round() as u8;
+        let word = rng.next_u32();
+
+        for (index, channel) in pixel.0[..3].iter_mut().enumerate() {
+            let level = ((word >> (index as u32 * GRAIN_LEVEL_BITS)) & GRAIN_LEVEL_MASK) as usize;
+            let delta = (table[level] + 128) >> 8;
+            *channel = (*channel as i32 + delta).clamp(0, 255) as u8;
         }
+    }
+}
+
+/// Quantile tables for the ten difficulties, in 1/256 of a colour level.
+///
+/// The spread of a difficulty is `10 * (difficulty - 1)` around
+/// `difficulty - 1`, so the tables only depend on the difficulty.
+static GRAIN_TABLES: LazyLock<Vec<Vec<i32>>> =
+    LazyLock::new(|| (1..=10).map(grain_table).collect());
+
+fn grain_table(difficulty: usize) -> Vec<i32> {
+    let mean = (difficulty - 1) as f64;
+    let stddev = (10 * difficulty - 10) as f64;
+
+    (0..GRAIN_LEVELS)
+        .map(|level| {
+            let quantile = (level as f64 + 0.5) / GRAIN_LEVELS as f64;
+            ((mean + stddev * inverse_normal_cdf(quantile)) * GRAIN_FIXED_POINT).round() as i32
+        })
+        .collect()
+}
+
+/// Acklam's rational approximation of the inverse normal CDF, |error| < 1.15e-9.
+fn inverse_normal_cdf(p: f64) -> f64 {
+    #[rustfmt::skip]
+    const A: [f64; 6] = [
+        -3.969683028665376e+01, 2.209460984245205e+02, -2.759285104469687e+02,
+        1.38357751867269e+02, -3.066479806614716e+01, 2.506628277459239e+00,
+    ];
+    #[rustfmt::skip]
+    const B: [f64; 5] = [
+        -5.447609879822406e+01, 1.615858368580409e+02, -1.556989798598866e+02,
+        6.680131188771972e+01, -1.328068155288572e+01,
+    ];
+    #[rustfmt::skip]
+    const C: [f64; 6] = [
+        -7.784894002430293e-03, -3.223964580411365e-01, -2.400758277161838e+00,
+        -2.549732539343734e+00, 4.374664141464968e+00, 2.938163982698783e+00,
+    ];
+    #[rustfmt::skip]
+    const D: [f64; 4] = [
+        7.784695709041462e-03, 3.224671290700398e-01, 2.445134137142996e+00,
+        3.754408661907416e+00,
+    ];
+
+    const P_LOW: f64 = 0.02425;
+    const P_HIGH: f64 = 1.0 - P_LOW;
+
+    if p < P_LOW {
+        let q = (-2.0 * p.ln()).sqrt();
+
+        (((((C[0] * q + C[1]) * q + C[2]) * q + C[3]) * q + C[4]) * q + C[5])
+            / ((((D[0] * q + D[1]) * q + D[2]) * q + D[3]) * q + 1.0)
+    } else if p <= P_HIGH {
+        let q = p - 0.5;
+        let r = q * q;
+
+        (((((A[0] * r + A[1]) * r + A[2]) * r + A[3]) * r + A[4]) * r + A[5]) * q
+            / (((((B[0] * r + B[1]) * r + B[2]) * r + B[3]) * r + B[4]) * r + 1.0)
+    } else {
+        let q = (-2.0 * (1.0 - p).ln()).sqrt();
+
+        -(((((C[0] * q + C[1]) * q + C[2]) * q + C[3]) * q + C[4]) * q + C[5])
+            / ((((D[0] * q + D[1]) * q + D[2]) * q + D[3]) * q + 1.0)
     }
 }
 
@@ -639,6 +712,43 @@ mod tests {
 
             assert!(error < 15.0, "channel {channel} drifted by {error}");
         }
+    }
+
+    #[test]
+    fn inverse_normal_cdf_matches_the_standard_table() {
+        assert!(inverse_normal_cdf(0.5).abs() < 1e-12);
+        assert!((inverse_normal_cdf(0.975) - 1.959_963_984_540_054).abs() < 1e-6);
+        assert!((inverse_normal_cdf(0.025) + 1.959_963_984_540_054).abs() < 1e-6);
+        assert!((inverse_normal_cdf(0.001) + 3.090_232_306_174_811).abs() < 1e-5);
+    }
+
+    #[test]
+    fn grain_matches_the_requested_distribution() {
+        let mut canvas: Canvas = ImageBuffer::from_pixel(200, 200, Rgba([128, 128, 128, 255]));
+
+        // Difficulty four is a mean of three with a spread of thirty.
+        add_grain(&mut canvas, 4, 7);
+
+        let deltas: Vec<f64> = canvas
+            .pixels()
+            .flat_map(|pixel| pixel.0[..3].iter())
+            .map(|channel| *channel as f64 - 128.0)
+            .collect();
+        let count = deltas.len() as f64;
+        let mean = deltas.iter().sum::<f64>() / count;
+        let deviation = (deltas.iter().map(|d| (d - mean).powi(2)).sum::<f64>() / count).sqrt();
+
+        assert!((mean - 3.0).abs() < 1.0, "mean was {mean}");
+        assert!((deviation - 30.0).abs() < 2.0, "deviation was {deviation}");
+    }
+
+    #[test]
+    fn the_lightest_difficulty_leaves_the_image_alone() {
+        let mut canvas: Canvas = ImageBuffer::from_pixel(40, 40, Rgba([200, 100, 50, 255]));
+
+        add_grain(&mut canvas, 1, 7);
+
+        assert!(canvas.pixels().all(|pixel| pixel.0 == [200, 100, 50, 255]));
     }
 
     #[test]
