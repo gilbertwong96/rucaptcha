@@ -109,6 +109,9 @@ mix ci
 ExSlop), Dialyzer, ExDNA, Reach, then `cargo fmt --check`, `cargo clippy -D
 warnings` and `cargo test` for the NIF.
 
+On Linux, where a Rust test binary cannot resolve the `erl_nif` symbols, use
+`mix ci.linux`; the NIF itself is still exercised by `mix test`.
+
 ## Security
 
 All image captchas can be solved by OCR eventually. As the original project puts it, the observed

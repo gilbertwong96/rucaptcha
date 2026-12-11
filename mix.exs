@@ -3,6 +3,7 @@ defmodule Rucaptcha.MixProject do
 
   @version "0.1.0"
   @source_url "https://github.com/gilbertwong96/rucaptcha"
+  @cargo_manifest "native/rucaptcha_nif/Cargo.toml"
 
   def project do
     [
@@ -25,7 +26,7 @@ defmodule Rucaptcha.MixProject do
 
   def cli do
     [
-      preferred_envs: [ci: :test]
+      preferred_envs: [ci: :test, "ci.linux": :test]
     ]
   end
 
@@ -70,7 +71,8 @@ defmodule Rucaptcha.MixProject do
 
   defp aliases() do
     [
-      ci: elixir_checks() ++ rust_checks()
+      ci: elixir_checks() ++ rust_checks() ++ rust_tests(),
+      "ci.linux": elixir_checks() ++ rust_checks()
     ]
   end
 
@@ -87,12 +89,15 @@ defmodule Rucaptcha.MixProject do
   end
 
   defp rust_checks() do
-    manifest = "native/rucaptcha_nif/Cargo.toml"
-
     [
-      "cmd -- cargo fmt --manifest-path #{manifest} --check",
-      "cmd -- cargo clippy --manifest-path #{manifest} --all-targets -- -D warnings",
-      "cmd -- cargo test --manifest-path #{manifest}"
+      "cmd -- cargo fmt --manifest-path #{@cargo_manifest} --check",
+      "cmd -- cargo clippy --manifest-path #{@cargo_manifest} --all-targets -- -D warnings"
     ]
+  end
+
+  # A NIF unit test binary links as an executable, and Linux refuses to resolve
+  # the erl_nif symbols that only exist inside the BEAM host at load time.
+  defp rust_tests() do
+    ["cmd -- cargo test --manifest-path #{@cargo_manifest}"]
   end
 end

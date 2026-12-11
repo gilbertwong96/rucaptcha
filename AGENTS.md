@@ -26,6 +26,10 @@ mix ci
 Credo, Dialyzer, ExDNA, Reach) followed by the Rust gate (`cargo fmt --check`,
 `cargo clippy -D warnings`, `cargo test`).
 
+On Linux use `mix ci.linux`, which drops only `cargo test`. A Rust test binary
+links as an executable, and the `erl_nif` symbols it references exist only
+inside the BEAM host, so the loader rejects it there.
+
 Individual steps:
 
 ```sh
