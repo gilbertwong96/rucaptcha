@@ -43,8 +43,9 @@ Rust toolchain is needed to install it. Binaries are published for:
 | `x86_64-unknown-linux-gnu` | Linux on x86-64 |
 | `x86_64-pc-windows-msvc` | Windows on x86-64 |
 
-The Linux binaries are built against glibc 2.18 and the macOS one against macOS 11, so they run on
-Debian 9+, Ubuntu 16.04+, RHEL 8+ and Apple silicon.
+The Linux binaries are linked against glibc 2.28, the oldest one still shipping in a supported
+distribution (RHEL 8), so they run on every distribution that is not end of life yet. The macOS one
+needs macOS 11. Anything older has to build from source.
 
 Anywhere else — or to change the Rust side — build from source. Add `rustler` to your own deps and
 force the build:
