@@ -195,8 +195,8 @@ ExDNA, Reach, then `cargo fmt --check`, `cargo clippy -D warnings` and `cargo te
 On Linux, where a Rust test binary cannot resolve the `erl_nif` symbols, use `mix ci.linux`; the NIF
 itself is still exercised by `mix test`.
 
-Releases are cut by pushing a `v*` tag. `Release` checks the tag against `mix.exs`, publishes the
-package and docs to Hex, and opens a GitHub release.
+Publishing is manual: bump `@version` in `mix.exs`, then run `mix hex.publish` from a machine
+authenticated with `mix hex.user auth`. No Hex credentials live in CI.
 
 ## Security
 
