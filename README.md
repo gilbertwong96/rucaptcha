@@ -41,6 +41,7 @@ Rust toolchain is needed to install it. Binaries are published for:
 | `aarch64-apple-darwin` | macOS on Apple silicon |
 | `aarch64-unknown-linux-gnu` | Linux on arm64 |
 | `x86_64-unknown-linux-gnu` | Linux on x86-64 |
+| `x86_64-pc-windows-msvc` | Windows on x86-64 |
 
 Anywhere else — or to change the Rust side — build from source. Add `rustler` to your own deps and
 force the build:
@@ -193,7 +194,7 @@ A `%Rucaptcha.Captcha{text: text, image: binary, format: :png | :jpeg | :webp}`.
 
 ## Current limitations
 
-- Only the three targets above get a precompiled binary. macOS on Intel, Windows and musl need
+- Only the four targets above get a precompiled binary. macOS on Intel and musl need
   `RUCAPTCHA_BUILD=true` and a Rust toolchain.
 - Characters scale from the canvas height, so a tall canvas stretches them, and the interference
   ellipses keep a fixed radius, so they look small on very large canvases.

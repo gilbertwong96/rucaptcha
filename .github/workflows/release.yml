@@ -16,12 +16,14 @@ jobs:
         include:
           - { nif: "2.15", target: aarch64-apple-darwin, os: macos-15 }
           - { nif: "2.15", target: aarch64-unknown-linux-gnu, os: ubuntu-24.04, use-cross: true }
+          - { nif: "2.15", target: x86_64-pc-windows-msvc, os: windows-2022 }
           - { nif: "2.15", target: x86_64-unknown-linux-gnu, os: ubuntu-24.04 }
     steps:
       - name: Check out the source
         uses: actions/checkout@v7
 
       - name: Extract the project version
+        shell: bash
         run: |
           echo "PROJECT_VERSION=$(sed -n 's/^  @version "\(.*\)"/\1/p' mix.exs | head -n1)" >> "$GITHUB_ENV"
 
@@ -79,8 +81,8 @@ jobs:
 
           count=$(find artifacts -maxdepth 1 -name '*.tar.gz' | wc -l)
 
-          if [ "$count" -ne 3 ]; then
-            echo "::error::expected 3 NIF archives, found $count"
+          if [ "$count" -ne 4 ]; then
+            echo "::error::expected 4 NIF archives, found $count"
             exit 1
           fi
 

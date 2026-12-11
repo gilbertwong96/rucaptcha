@@ -113,6 +113,43 @@ jobs:
             IO.puts("generated #{captcha.text}")
           '
 
+  windows:
+    name: Windows NIF build
+    runs-on: windows-2022
+    steps:
+      - name: Check out the source
+        uses: actions/checkout@v7
+
+      - name: Set up Elixir
+        uses: erlef/setup-beam@v1
+        with:
+          otp-version: "29"
+          elixir-version: "1.20.5"
+
+      - name: Set up Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache the Rust build
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: native/rucaptcha_nif
+
+      - name: Cache the fetched deps
+        uses: actions/cache@v6
+        with:
+          path: deps
+          key: deps-${{ runner.os }}-1.20.5-29-${{ hashFiles('mix.lock') }}
+          restore-keys: deps-${{ runner.os }}-1.20.5-29-
+
+      - name: Install deps
+        run: mix deps.get
+
+      - name: Compile
+        run: mix compile --warnings-as-errors
+
+      - name: Run the tests
+        run: mix test
+
   macos:
     name: macOS NIF build and full gate
     runs-on: macos-15
