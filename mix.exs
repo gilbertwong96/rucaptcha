@@ -58,6 +58,7 @@ defmodule Rucaptcha.MixProject do
         checksum-*.exs
         mix.exs
         README.md
+        CHANGELOG.md
         LICENSE
       ),
       links: %{"GitHub" => @source_url}
@@ -67,6 +68,7 @@ defmodule Rucaptcha.MixProject do
   defp docs do
     [
       main: "Rucaptcha",
+      extras: ["README.md", "CHANGELOG.md"],
       source_ref: "v#{@version}",
       source_url: @source_url
     ]
