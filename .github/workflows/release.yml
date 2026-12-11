@@ -17,7 +17,7 @@ jobs:
           - { nif: "2.15", target: aarch64-apple-darwin, os: macos-15 }
           - { nif: "2.15", target: aarch64-unknown-linux-gnu, os: ubuntu-24.04, use-cross: true }
           - { nif: "2.15", target: x86_64-pc-windows-msvc, os: windows-2022 }
-          - { nif: "2.15", target: x86_64-unknown-linux-gnu, os: ubuntu-24.04 }
+          - { nif: "2.15", target: x86_64-unknown-linux-gnu, os: ubuntu-24.04, use-cross: true }
     steps:
       - name: Check out the source
         uses: actions/checkout@v7
@@ -48,7 +48,7 @@ jobs:
           target: ${{ matrix.target }}
           nif-version: ${{ matrix.nif }}
           use-cross: ${{ matrix.use-cross || 'false' }}
-          cross-version: from-source
+          cross-version: v0.2.5
           project-dir: native/rucaptcha_nif
 
       - name: Upload the artifact
