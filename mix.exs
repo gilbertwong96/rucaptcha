@@ -15,6 +15,7 @@ defmodule Rucaptcha.MixProject do
       description: "Captcha image generator powered by a Rust NIF",
       package: package(),
       docs: docs(),
+      test_coverage: [tool: ExCoveralls],
       dialyzer: [plt_add_apps: [:ex_unit]],
       aliases: aliases()
     ]
@@ -26,7 +27,12 @@ defmodule Rucaptcha.MixProject do
 
   def cli do
     [
-      preferred_envs: [ci: :test, "ci.linux": :test]
+      preferred_envs: [
+        ci: :test,
+        "ci.linux": :test,
+        coveralls: :test,
+        "coveralls.json": :test
+      ]
     ]
   end
 
@@ -40,7 +46,8 @@ defmodule Rucaptcha.MixProject do
       {:vibe_kit, "~> 0.1", only: [:dev, :test], runtime: false},
       {:rustler_precompiled, "~> 0.10"},
       {:rustler, "~> 0.38", optional: true, runtime: false},
-      {:ex_doc, "~> 0.40", only: :dev, runtime: false}
+      {:ex_doc, "~> 0.40", only: :dev, runtime: false},
+      {:excoveralls, "~> 0.18", only: [:dev, :test], runtime: false}
     ]
   end
 

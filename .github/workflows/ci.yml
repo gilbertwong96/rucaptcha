@@ -66,6 +66,50 @@ jobs:
           mix hex.build
           mix docs
 
+      - name: Run the tests with coverage
+        if: matrix.elixir == '1.20.5'
+        run: mix coveralls.json
+
+      - name: Post the coverage to Codecov
+        if: matrix.elixir == '1.20.5'
+        uses: codecov/codecov-action@v7
+        with:
+          files: cover/excoveralls.json
+          fail_ci_if_error: false
+        env:
+          CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
+
+  rust:
+    name: Rust fmt, clippy and tests
+    runs-on: ubuntu-24.04
+    env:
+      # The test binary links as an executable, so the erl_nif symbols the NIF
+      # calls into have no BEAM to resolve against. They are never reached from
+      # the unit tests, which only exercise the pure drawing and encoding code.
+      RUSTFLAGS: -C link-arg=-Wl,--unresolved-symbols=ignore-all
+    steps:
+      - name: Check out the source
+        uses: actions/checkout@v7
+
+      - name: Set up Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+
+      - name: Cache the Rust build
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: native/rucaptcha_nif
+
+      - name: Check the formatting
+        run: cargo fmt --manifest-path native/rucaptcha_nif/Cargo.toml --check
+
+      - name: Lint the crate
+        run: cargo clippy --manifest-path native/rucaptcha_nif/Cargo.toml --all-targets -- -D warnings
+
+      - name: Run the tests
+        run: cargo test --manifest-path native/rucaptcha_nif/Cargo.toml
+
   minimum-elixir:
     name: Elixir 1.16 build
     runs-on: ubuntu-24.04
