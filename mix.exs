@@ -38,7 +38,8 @@ defmodule Rucaptcha.MixProject do
       {:ex_slop, "~> 0.4", only: [:dev, :test], runtime: false},
       {:reach, "~> 2.2", only: [:dev, :test], runtime: false},
       {:vibe_kit, "~> 0.1", only: [:dev, :test], runtime: false},
-      {:rustler, "~> 0.38", runtime: false},
+      {:rustler_precompiled, "~> 0.10"},
+      {:rustler, "~> 0.38", optional: true, runtime: false},
       {:ex_doc, "~> 0.40", only: :dev, runtime: false}
     ]
   end
@@ -50,9 +51,11 @@ defmodule Rucaptcha.MixProject do
       files: ~w(
         lib
         native/rucaptcha_nif/Cargo.toml
+        native/rucaptcha_nif/Cargo.lock
         native/rucaptcha_nif/build.rs
         native/rucaptcha_nif/fonts
         native/rucaptcha_nif/src
+        checksum-*.exs
         mix.exs
         README.md
         LICENSE

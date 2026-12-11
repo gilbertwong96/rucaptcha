@@ -8,12 +8,18 @@ the public API and option validation.
 - `lib/rucaptcha.ex` - public API (`generate/1`, `validate/1`, `valid?/1`)
 - `lib/rucaptcha/config.ex` - option normalization and range validation
 - `lib/rucaptcha/native.ex` - NIF stubs
+- `lib/rucaptcha/native.ex` - the NIF entry point, precompiled or built from source
 - `native/rucaptcha_nif/src/captcha.rs` - drawing and encoding
 - `native/rucaptcha_nif/src/lib.rs` - NIF entry points
 - `native/rucaptcha_nif/fonts/` - embedded fonts
 
 Elixir validates options before they reach the NIF; the Rust side clamps as a
 last resort, so a direct NIF call cannot panic.
+
+The package ships precompiled NIFs (`rustler_precompiled`) with checksums in
+`checksum-Elixir.Rucaptcha.Native.exs`. This repository builds from source
+because `config/config.exs` sets `force_build`; consumers download instead
+unless they set `RUCAPTCHA_BUILD=1`.
 
 ## Commands
 

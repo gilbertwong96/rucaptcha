@@ -17,7 +17,7 @@ you keep that text is up to you.
 | | |
 | --- | --- |
 | Formats | PNG, JPEG, WebP |
-| Runtime dependencies | `rustler` only |
+| Runtime dependencies | `rustler_precompiled`, a verified precompiled NIF |
 | Elixir / Rust | 1.16+ / 1.91+ when compiling the crate |
 | Rendering | in-process Rust NIF, nothing external to run |
 | Typical call | ~135 µs for a 220x70 PNG |
@@ -33,9 +33,28 @@ def deps do
 end
 ```
 
-The crate is compiled when the dependency is compiled, so a Rust toolchain is required on the
-build machine. It is built in release mode; set `config :rucaptcha, nif_mode: :debug` while working
-on the Rust side if you would rather not wait for the optimiser.
+The NIF arrives precompiled and is verified against the checksums shipped with the package, so no
+Rust toolchain is needed to install it. Binaries are published for:
+
+| Target | Platform |
+| --- | --- |
+| `aarch64-apple-darwin` | macOS on Apple silicon |
+| `aarch64-unknown-linux-gnu` | Linux on arm64 |
+| `x86_64-unknown-linux-gnu` | Linux on x86-64 |
+
+Anywhere else — or to change the Rust side — build from source. Add `rustler` to your own deps and
+force the build:
+
+```elixir
+{:rustler, "~> 0.38", optional: true}
+```
+
+```sh
+RUCAPTCHA_BUILD=true mix compile
+```
+
+Source builds run in release mode. Set `config :rucaptcha, nif_mode: :debug` while working on the
+Rust side if you would rather not wait for the optimiser.
 
 ## Usage
 
@@ -174,7 +193,8 @@ A `%Rucaptcha.Captcha{text: text, image: binary, format: :png | :jpeg | :webp}`.
 
 ## Current limitations
 
-- No precompiled NIFs: a Rust toolchain is required wherever the project is compiled.
+- Only the three targets above get a precompiled binary. macOS on Intel, Windows and musl need
+  `RUCAPTCHA_BUILD=true` and a Rust toolchain.
 - Characters scale from the canvas height, so a tall canvas stretches them, and the interference
   ellipses keep a fixed radius, so they look small on very large canvases.
 - The glyph mask cache lives for one generation. A process-wide cache measured 29% hits against
@@ -195,8 +215,14 @@ ExDNA, Reach, then `cargo fmt --check`, `cargo clippy -D warnings` and `cargo te
 On Linux, where a Rust test binary cannot resolve the `erl_nif` symbols, use `mix ci.linux`; the NIF
 itself is still exercised by `mix test`.
 
-Publishing is manual: bump `@version` in `mix.exs`, then run `mix hex.publish` from a machine
-authenticated with `mix hex.user auth`. No Hex credentials live in CI.
+This repository forces source builds through `config/config.exs`, so a change under `native/` is
+what the tests run.
+
+Precompiled NIFs come from the `Release` workflow, started by hand with `workflow_dispatch`: it
+builds the three targets, regenerates `checksum-Elixir.Rucaptcha.Native.exs`, commits it, tags
+`vX.Y.Z`, and opens a GitHub release with the archives. Publishing to Hex stays manual afterwards:
+bump `@version`, then `mix hex.publish` from a machine authenticated with `mix hex.user auth`. No
+Hex credentials live in CI.
 
 ## Security
 
