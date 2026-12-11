@@ -170,8 +170,9 @@ it.
 ## FAQ
 
 **Do I need Rust to install it?**
-Yes. There are no precompiled binaries yet, so the crate compiles when the dependency compiles.
-Everything else is self-contained: no external service, no image library, no font files to ship.
+No. The NIF is published precompiled for the four targets above and checked against the
+checksums shipped with the package. Only unsupported targets, or a change to the Rust side,
+need a toolchain.
 
 **Can I use it with Phoenix?**
 Yes, and there is nothing Phoenix specific about it. Render the image in a controller as shown
