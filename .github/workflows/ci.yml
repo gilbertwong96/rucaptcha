@@ -41,9 +41,7 @@ jobs:
 
       - uses: actions/cache@v6
         with:
-          path: |
-            deps
-            _build
+          path: deps
           key: mix-${{ runner.os }}-${{ matrix.elixir }}-${{ matrix.otp }}-${{ hashFiles('mix.lock') }}
           restore-keys: mix-${{ runner.os }}-${{ matrix.elixir }}-${{ matrix.otp }}-
 
@@ -74,9 +72,7 @@ jobs:
 
       - uses: actions/cache@v6
         with:
-          path: |
-            deps
-            _build
+          path: deps
           key: mix-${{ runner.os }}-1.16.3-26-${{ hashFiles('mix.lock') }}
           restore-keys: mix-${{ runner.os }}-1.16.3-26-
 
@@ -112,9 +108,7 @@ jobs:
 
       - uses: actions/cache@v6
         with:
-          path: |
-            deps
-            _build
+          path: deps
           key: mix-${{ runner.os }}-1.20.5-29-${{ hashFiles('mix.lock') }}
           restore-keys: mix-${{ runner.os }}-1.20.5-29-
 
