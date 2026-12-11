@@ -1,13 +1,14 @@
-use ab_glyph::FontRef;
+use ab_glyph::{Font, FontRef, PxScale, ScaleFont};
 use image::codecs::png::{CompressionType, FilterType, PngEncoder};
 use image::{ImageBuffer, ImageFormat, Rgba};
-use imageproc::drawing::{draw_cubic_bezier_curve_mut, draw_filled_ellipse_mut, draw_text_mut};
+use imageproc::drawing::{draw_cubic_bezier_curve_mut, draw_filled_ellipse_mut};
 use jpeg_encoder::SamplingFactor;
 use rand::rngs::SmallRng;
 use rand::{Rng, RngExt, SeedableRng};
 use rand_distr::{Distribution, Normal};
+use std::collections::HashMap;
 use std::io::{BufWriter, Cursor};
-use std::sync::LazyLock;
+use std::sync::{Arc, LazyLock};
 
 type Canvas = ImageBuffer<Rgba<u8>, Vec<u8>>;
 
@@ -215,29 +216,155 @@ impl CaptchaBuilder {
             }
         }
 
-        let font = match rng.random_range(0..2) {
-            0 => &*FONT_0,
-            _ => &*FONT_1,
+        let (font_id, font) = match rng.random_range(0..2) {
+            0 => (0, &*FONT_0),
+            _ => (1, &*FONT_1),
         };
+
+        let mut masks = HashMap::new();
 
         for (i, character) in text.chars().enumerate() {
             let color = text_colors[i];
 
             for j in 0..rng.random_range(1..4) {
                 let offset = j * rng.random_range(0..2);
+                let pen_x = 10 + offset + (i as u32 * step) as i32;
 
-                draw_text_mut(
-                    canvas,
-                    color,
-                    10 + offset + (i as u32 * step) as i32,
-                    top as i32,
-                    ab_glyph::PxScale {
-                        x: xscale + offset as f32,
-                        y: yscale,
-                    },
+                if let Some(mask) = glyph_mask(
+                    &mut masks,
                     font,
-                    &character.to_string(),
-                );
+                    font_id,
+                    character,
+                    xscale + offset as f32,
+                    yscale,
+                ) {
+                    draw_glyph(canvas, color, pen_x, top as i32, mask);
+                }
+            }
+        }
+    }
+}
+
+/// Two draws of the same character at the same canvas height share a mask, so
+/// the key rounds the scale; a quarter pixel is invisible and keeps the reuse
+/// within a single generation.
+const SCALE_STEP: f32 = 0.25;
+
+/// Font, character and the rounded horizontal and vertical scale.
+type MaskKey = (u8, char, u16, u16);
+
+type MaskCache = HashMap<MaskKey, Option<Arc<GlyphMask>>>;
+
+struct GlyphMask {
+    left: i32,
+    top: i32,
+    width: u32,
+    height: u32,
+    coverage: Vec<u8>,
+}
+
+impl GlyphMask {
+    fn rasterize(
+        font: &FontRef<'static>,
+        character: char,
+        scale_x: f32,
+        scale_y: f32,
+    ) -> Option<Self> {
+        let scaled = font.as_scaled(PxScale {
+            x: scale_x,
+            y: scale_y,
+        });
+        // The pen sits at the origin of the text box and the glyph hangs off the
+        // baseline, one ascent below the top of the box.
+        let glyph = ab_glyph::Glyph {
+            position: ab_glyph::point(0.0, scaled.ascent()),
+            ..scaled.scaled_glyph(character)
+        };
+        let outlined = font.outline_glyph(glyph)?;
+        let bounds = outlined.px_bounds();
+        let (width, height) = (bounds.width().ceil(), bounds.height().ceil());
+
+        if width < 1.0 || height < 1.0 {
+            return None;
+        }
+
+        let (width, height) = (width as u32, height as u32);
+        let mut coverage = vec![0u8; (width * height) as usize];
+
+        outlined.draw(|x, y, value| {
+            coverage[(y * width + x) as usize] = (value * 255.0).round() as u8;
+        });
+
+        Some(Self {
+            left: bounds.min.x.round() as i32,
+            top: bounds.min.y.round() as i32,
+            width,
+            height,
+            coverage,
+        })
+    }
+}
+
+fn glyph_mask<'a>(
+    masks: &'a mut MaskCache,
+    font: &FontRef<'static>,
+    font_id: u8,
+    character: char,
+    scale_x: f32,
+    scale_y: f32,
+) -> Option<&'a GlyphMask> {
+    let key = (
+        font_id,
+        character,
+        (scale_x / SCALE_STEP).round() as u16,
+        (scale_y / SCALE_STEP).round() as u16,
+    );
+
+    masks
+        .entry(key)
+        .or_insert_with(|| {
+            GlyphMask::rasterize(
+                font,
+                character,
+                key.2 as f32 * SCALE_STEP,
+                key.3 as f32 * SCALE_STEP,
+            )
+            .map(Arc::new)
+        })
+        .as_deref()
+}
+
+fn draw_glyph(canvas: &mut Canvas, color: Rgba<u8>, pen_x: i32, pen_y: i32, mask: &GlyphMask) {
+    let canvas_width = canvas.width() as i32;
+    let canvas_height = canvas.height() as i32;
+    let left = pen_x + mask.left;
+    let top = pen_y + mask.top;
+
+    for row in 0..mask.height as i32 {
+        let y = top + row;
+
+        if !(0..canvas_height).contains(&y) {
+            continue;
+        }
+
+        for column in 0..mask.width as i32 {
+            let x = left + column;
+
+            if !(0..canvas_width).contains(&x) {
+                continue;
+            }
+
+            let alpha = mask.coverage[(row as u32 * mask.width + column as u32) as usize] as u32;
+
+            if alpha == 0 {
+                continue;
+            }
+
+            let pixel = canvas.get_pixel_mut(x as u32, y as u32);
+
+            for (channel, &source) in pixel.0[..3].iter_mut().zip(color.0[..3].iter()) {
+                let blended = (source as u32 * alpha + *channel as u32 * (255 - alpha)) / 255;
+                *channel = blended as u8;
             }
         }
     }
@@ -360,6 +487,71 @@ fn add_grain(canvas: &mut Canvas, mean: f64, stddev: f64, seed: u64) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn reuses_a_mask_for_the_same_scale() {
+        let mut masks = MaskCache::new();
+        let first: *const GlyphMask = glyph_mask(&mut masks, &FONT_0, 0, 'A', 45.0, 63.0).unwrap();
+        let second: *const GlyphMask = glyph_mask(&mut masks, &FONT_0, 0, 'A', 45.0, 63.0).unwrap();
+
+        assert_eq!(first, second);
+    }
+
+    #[test]
+    fn rasterizes_again_when_the_scale_changes() {
+        let mut masks = MaskCache::new();
+        let first: *const GlyphMask = glyph_mask(&mut masks, &FONT_0, 0, 'A', 45.0, 63.0).unwrap();
+        let wider: *const GlyphMask = glyph_mask(&mut masks, &FONT_0, 0, 'A', 50.0, 63.0).unwrap();
+        let taller: *const GlyphMask = glyph_mask(&mut masks, &FONT_0, 0, 'A', 45.0, 68.0).unwrap();
+
+        assert_ne!(first, wider);
+        assert_ne!(first, taller);
+    }
+
+    #[test]
+    fn a_mask_covers_the_glyph_and_nothing_else() {
+        let mut masks = MaskCache::new();
+        let mask = glyph_mask(&mut masks, &FONT_0, 0, 'A', 45.0, 63.0).unwrap();
+        let ink = mask.coverage.iter().filter(|v| **v > 0).count();
+
+        assert!(
+            ink > 50,
+            "expected a rasterized glyph, got {ink} covered pixels"
+        );
+        assert!(mask.width > 10 && mask.height > 20);
+        assert_eq!(mask.coverage.len(), (mask.width * mask.height) as usize);
+    }
+
+    #[test]
+    fn drawing_a_mask_leaves_the_rest_of_the_canvas_alone() {
+        let mut canvas: Canvas = ImageBuffer::from_pixel(220, 70, Rgba([255, 255, 255, 255]));
+        let mut masks = MaskCache::new();
+        let mask = glyph_mask(&mut masks, &FONT_0, 0, 'A', 45.0, 63.0).unwrap();
+        let (left, top) = (mask.left, mask.top);
+        let (width, height) = (mask.width, mask.height);
+
+        draw_glyph(&mut canvas, Rgba([0, 0, 0, 255]), 10, 8, mask);
+
+        let inked = canvas
+            .pixels()
+            .filter(|p| p.0[..3] != [255, 255, 255])
+            .count();
+        assert!(inked > 0);
+        assert_eq!(canvas.get_pixel(219, 69).0, [255, 255, 255, 255]);
+
+        for (x, y, pixel) in canvas.enumerate_pixels() {
+            let inside = (left + 10..left + 10 + width as i32).contains(&(x as i32))
+                && (top + 8..top + 8 + height as i32).contains(&(y as i32));
+
+            if !inside {
+                assert_eq!(
+                    pixel.0,
+                    [255, 255, 255, 255],
+                    "ink outside the mask at {x},{y}"
+                );
+            }
+        }
+    }
 
     #[test]
     fn parses_formats() {
