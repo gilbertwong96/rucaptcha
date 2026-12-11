@@ -4,15 +4,19 @@ on:
   push:
     branches: [main]
   pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
-  ci:
+  mix-ci:
     name: mix ci (Elixir ${{ matrix.elixir }} / OTP ${{ matrix.otp }})
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     strategy:
       fail-fast: false
       matrix:
@@ -24,64 +28,84 @@ jobs:
           - elixir: "1.20.5"
             otp: "29"
     steps:
-      - uses: actions/checkout@v7
+      - name: Check out the source
+        uses: actions/checkout@v7
 
-      - uses: erlef/setup-beam@v1
+      - name: Set up Elixir
+        uses: erlef/setup-beam@v1
         with:
           otp-version: ${{ matrix.otp }}
           elixir-version: ${{ matrix.elixir }}
 
-      - uses: dtolnay/rust-toolchain@stable
+      - name: Set up Rust
+        uses: dtolnay/rust-toolchain@stable
         with:
           components: rustfmt, clippy
 
-      - uses: Swatinem/rust-cache@v2
+      - name: Cache the Rust build
+        uses: Swatinem/rust-cache@v2
         with:
           workspaces: native/rucaptcha_nif
 
-      - uses: actions/cache@v6
+      - name: Cache the fetched deps
+        uses: actions/cache@v6
         with:
           path: deps
-          key: mix-${{ runner.os }}-${{ matrix.elixir }}-${{ matrix.otp }}-${{ hashFiles('mix.lock') }}
-          restore-keys: mix-${{ runner.os }}-${{ matrix.elixir }}-${{ matrix.otp }}-
+          key: deps-${{ runner.os }}-${{ matrix.elixir }}-${{ matrix.otp }}-${{ hashFiles('mix.lock') }}
+          restore-keys: deps-${{ runner.os }}-${{ matrix.elixir }}-${{ matrix.otp }}-
 
-      - run: mix deps.get
-      - run: mix ci.linux
+      - name: Install deps
+        run: mix deps.get
 
-      - if: matrix.elixir == '1.20.5'
-        run: mix hex.build
+      - name: Run the gate
+        run: mix ci.linux
+
+      - name: Build the package and the docs
+        if: matrix.elixir == '1.20.5'
+        run: |
+          mix hex.build
+          mix docs
 
   minimum-elixir:
     name: Elixir 1.16 build
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     env:
       MIX_ENV: prod
     steps:
-      - uses: actions/checkout@v7
+      - name: Check out the source
+        uses: actions/checkout@v7
 
-      - uses: erlef/setup-beam@v1
+      - name: Set up Elixir
+        uses: erlef/setup-beam@v1
         with:
           otp-version: "26"
           elixir-version: "1.16.3"
 
-      - uses: dtolnay/rust-toolchain@stable
+      - name: Set up Rust
+        uses: dtolnay/rust-toolchain@stable
 
-      - uses: Swatinem/rust-cache@v2
+      - name: Cache the Rust build
+        uses: Swatinem/rust-cache@v2
         with:
           workspaces: native/rucaptcha_nif
 
-      - uses: actions/cache@v6
+      - name: Cache the fetched deps
+        uses: actions/cache@v6
         with:
           path: deps
-          key: mix-${{ runner.os }}-1.16.3-26-${{ hashFiles('mix.lock') }}
-          restore-keys: mix-${{ runner.os }}-1.16.3-26-
+          key: deps-${{ runner.os }}-1.16.3-26-${{ hashFiles('mix.lock') }}
+          restore-keys: deps-${{ runner.os }}-1.16.3-26-
 
       # Credo, Dialyzer, ExDNA, ExSlop and Reach all require Elixir 1.18+, so the
       # oldest supported version is checked against the published dependency set.
-      - run: mix deps.get
-      - run: mix compile --warnings-as-errors
+      - name: Install deps
+        run: mix deps.get
 
-      - run: |
+      - name: Compile
+        run: mix compile --warnings-as-errors
+
+      - name: Generate a captcha
+        run: |
           mix run -e '
             captcha = Rucaptcha.generate(size: {200, 60})
             true = String.length(captcha.text) == 5
@@ -90,27 +114,37 @@ jobs:
           '
 
   macos:
-    name: macOS NIF build
-    runs-on: macos-latest
+    name: macOS NIF build and full gate
+    runs-on: macos-15
     steps:
-      - uses: actions/checkout@v7
+      - name: Check out the source
+        uses: actions/checkout@v7
 
-      - uses: erlef/setup-beam@v1
+      - name: Set up Elixir
+        uses: erlef/setup-beam@v1
         with:
           otp-version: "29"
           elixir-version: "1.20.5"
 
-      - uses: dtolnay/rust-toolchain@stable
+      - name: Set up Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
 
-      - uses: Swatinem/rust-cache@v2
+      - name: Cache the Rust build
+        uses: Swatinem/rust-cache@v2
         with:
           workspaces: native/rucaptcha_nif
 
-      - uses: actions/cache@v6
+      - name: Cache the fetched deps
+        uses: actions/cache@v6
         with:
           path: deps
-          key: mix-${{ runner.os }}-1.20.5-29-${{ hashFiles('mix.lock') }}
-          restore-keys: mix-${{ runner.os }}-1.20.5-29-
+          key: deps-${{ runner.os }}-1.20.5-29-${{ hashFiles('mix.lock') }}
+          restore-keys: deps-${{ runner.os }}-1.20.5-29-
 
-      - run: mix deps.get
-      - run: mix ci
+      - name: Install deps
+        run: mix deps.get
+
+      - name: Run the gate
+        run: mix ci

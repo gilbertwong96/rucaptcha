@@ -1,12 +1,27 @@
 # Rucaptcha
 
 [![CI](https://github.com/gilbertwong96/rucaptcha/actions/workflows/ci.yml/badge.svg)](https://github.com/gilbertwong96/rucaptcha/actions/workflows/ci.yml)
+[![Hex.pm](https://img.shields.io/hexpm/v/rucaptcha.svg)](https://hex.pm/packages/rucaptcha)
+[![Hexdocs.pm](https://img.shields.io/badge/hexdocs.pm-rucaptcha-6e4a7e.svg)](https://hexdocs.pm/rucaptcha)
+[![Elixir](https://img.shields.io/badge/elixir-1.16+-purple.svg)](https://elixir-lang.org)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](https://opensource.org/licenses/MIT)
 
 Captcha image generator for Elixir, drawn by a Rust NIF.
 
 A port of [huacnlee/rucaptcha](https://github.com/huacnlee/rucaptcha) without the Rails parts:
-no cache store, no session, no routes. It renders the image and gives you the text, you decide
-where to keep it.
+no cache store, no session, no routes. It renders the image and hands back the text, and where
+you keep that text is up to you.
+
+## At a glance
+
+| | |
+| --- | --- |
+| Formats | PNG, JPEG, WebP |
+| Runtime dependencies | `rustler` only |
+| Elixir / Rust | 1.16+ / 1.91+ when compiling the crate |
+| Rendering | in-process Rust NIF, nothing external to run |
+| Typical call | ~135 µs for a 220x70 PNG |
+| Output size | 6.9 KB PNG, 46 KB with noise |
 
 ## Installation
 
@@ -74,7 +89,9 @@ Options given to `generate/1` win over the global ones.
 | `:case_sensitive`| boolean                    | `false` |
 | `:size`          | preset or `{width, height}`| `:default` |
 
-Sizes:
+Invalid options raise `ArgumentError`.
+
+## Sizes
 
 | Preset     | Pixels  |
 | ---------- | ------- |
@@ -90,13 +107,80 @@ Pass a tuple for anything else:
 Rucaptcha.generate(size: {260, 80})
 ```
 
-Width is `64..1024` and height `32..512`. Characters are scaled from the height,
-so a wide short canvas packs them together and a tall one stretches them.
+Width is `64..1024` and height `32..512`. Characters are scaled from the height, so a wide short
+canvas packs them together and a tall one stretches them.
 
-`:difficulty` only scales the noise layer, so it does nothing unless `:noise` is on.
-`:case_sensitive` is about the returned text: when `false` it is downcased.
+## Performance
 
-Invalid options raise `ArgumentError`.
+Measured on an Apple M1 Pro with a release build, mean of 1,500 generations:
+
+| Call | Time | Image |
+| --- | --- | --- |
+| `generate()` — 220x70 PNG | 135 µs | 6.9 KB |
+| `generate(noise: true)` | 242 µs | 46 KB |
+| `generate(format: :jpeg)` | 273 µs | 6.8 KB |
+| `generate(format: :webp)` | 223 µs | 5.5 KB |
+| `generate(size: :large)` — 300x100 | 206 µs | 11.9 KB |
+
+Inside the NIF a default call is about 105 µs: 63 µs drawing, 24 µs encoding, the rest is the
+boundary and buffer allocation. Noise is expensive on both sides — the grain roughly doubles the
+entropy of the image, so the encoder goes from 24 µs to 61 µs on top of the 48 µs spent sampling
+it.
+
+## How it works
+
+- **Draw, then encode.** Each call renders into its own RGBA buffer and encodes it once. The NIF is
+  a pure function: concurrent calls share only the read-only fonts and quantile tables.
+- **Glyph masks are cached per generation.** A character is drawn two or three times per captcha
+  and the offsets often repeat, so a rasterized coverage mask is keyed by the exact scale, reused
+  within that generation, and blended with integer arithmetic instead of `imageproc`'s float path.
+- **PNG uses the Paeth filter and fdeflate.** Paeth is twice as fast as the adaptive filter `image`
+  picks by default and costs a couple of percent in size. `CompressionType::Fast` routes to
+  fdeflate, measured at four times the speed of libdeflate and eight times that of zlib-rs here.
+- **JPEG forces 4:4:4.** The default 4:2:0 subsampling smears the thin interference lines the
+  captcha leans on.
+- **Grain comes from a quantile table.** One 32-bit word per pixel feeds three channel deltas taken
+  from a table of exact normal quantiles, so no transform is computed per pixel.
+
+## FAQ
+
+**Do I need Rust to install it?**
+Yes. There are no precompiled binaries yet, so the crate compiles when the dependency compiles.
+Everything else is self-contained: no external service, no image library, no font files to ship.
+
+**Can I use it with Phoenix?**
+Yes, and there is nothing Phoenix specific about it. Render the image in a controller as shown
+above and keep the text in the session or your own store.
+
+**Why presets instead of arbitrary sizes?**
+The characters are sized from the canvas height, so an arbitrary canvas can clip them or leave them
+floating in a corner. The presets cover the common layouts; `{width, height}` is there when you
+need something else.
+
+**Does `difficulty` do anything without `noise: true`?**
+No. It only scales the noise layer.
+
+**Is the returned text case sensitive?**
+By default it is downcased. Pass `case_sensitive: true` to keep the drawn case, and compare
+accordingly.
+
+**Can many processes generate captchas at the same time?**
+Yes. The NIF holds no mutable state between calls, so calls run on separate schedulers without
+contending.
+
+**What exactly does `generate/1` return?**
+A `%Rucaptcha.Captcha{text: text, image: binary, format: :png | :jpeg | :webp}`. Use
+`Rucaptcha.content_type/1` to get the matching MIME type.
+
+## Current limitations
+
+- No precompiled NIFs: a Rust toolchain is required wherever the project is compiled.
+- Characters scale from the canvas height, so a tall canvas stretches them, and the interference
+  ellipses keep a fixed radius, so they look small on very large canvases.
+- The glyph mask cache lives for one generation. A process-wide cache measured 29% hits against
+  the 27% the per-call cache already gets, and needed megabytes of masks to do it.
+- `difficulty` above ~6 with `noise: true` is heavy grain. The default of 3 is tuned for OCR
+  resistance; higher values are noisier, not more secure.
 
 ## Development
 
@@ -105,12 +189,14 @@ mix deps.get
 mix ci
 ```
 
-`mix ci` is the full gate: warnings as errors, format check, tests, Credo (with
-ExSlop), Dialyzer, ExDNA, Reach, then `cargo fmt --check`, `cargo clippy -D
-warnings` and `cargo test` for the NIF.
+`mix ci` is the full gate: warnings as errors, format check, tests, Credo (with ExSlop), Dialyzer,
+ExDNA, Reach, then `cargo fmt --check`, `cargo clippy -D warnings` and `cargo test` for the NIF.
 
-On Linux, where a Rust test binary cannot resolve the `erl_nif` symbols, use
-`mix ci.linux`; the NIF itself is still exercised by `mix test`.
+On Linux, where a Rust test binary cannot resolve the `erl_nif` symbols, use `mix ci.linux`; the NIF
+itself is still exercised by `mix test`.
+
+Releases are cut by pushing a `v*` tag. `Release` checks the tag against `mix.exs`, publishes the
+package and docs to Hex, and opens a GitHub release.
 
 ## Security
 
