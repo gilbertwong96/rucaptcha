@@ -1,6 +1,7 @@
 # Rucaptcha
 
 [![CI](https://github.com/gilbertwong96/rucaptcha/actions/workflows/ci.yml/badge.svg)](https://github.com/gilbertwong96/rucaptcha/actions/workflows/ci.yml)
+[![codecov](https://codecov.io/gh/gilbertwong96/rucaptcha/graph/badge.svg)](https://codecov.io/gh/gilbertwong96/rucaptcha)
 [![Hex.pm](https://img.shields.io/hexpm/v/rucaptcha.svg)](https://hex.pm/packages/rucaptcha)
 [![Hexdocs.pm](https://img.shields.io/badge/hexdocs.pm-rucaptcha-6e4a7e.svg)](https://hexdocs.pm/rucaptcha)
 [![Elixir](https://img.shields.io/badge/elixir-1.16+-purple.svg)](https://elixir-lang.org)
