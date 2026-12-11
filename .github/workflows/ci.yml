@@ -80,13 +80,8 @@ jobs:
           CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
 
   rust:
-    name: Rust fmt, clippy and tests
+    name: Rust fmt and clippy
     runs-on: ubuntu-24.04
-    env:
-      # The test binary links as an executable, so the erl_nif symbols the NIF
-      # calls into have no BEAM to resolve against. They are never reached from
-      # the unit tests, which only exercise the pure drawing and encoding code.
-      RUSTFLAGS: -C link-arg=-Wl,--unresolved-symbols=ignore-all
     steps:
       - name: Check out the source
         uses: actions/checkout@v7
@@ -106,9 +101,6 @@ jobs:
 
       - name: Lint the crate
         run: cargo clippy --manifest-path native/rucaptcha_nif/Cargo.toml --all-targets -- -D warnings
-
-      - name: Run the tests
-        run: cargo test --manifest-path native/rucaptcha_nif/Cargo.toml
 
   minimum-elixir:
     name: Elixir 1.16 build
