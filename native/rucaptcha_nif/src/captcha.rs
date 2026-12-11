@@ -424,7 +424,9 @@ fn encode(canvas: Canvas, format: Format) -> Vec<u8> {
     match format {
         Format::Png => {
             // Paeth costs a couple of percent in size and is twice as fast as
-            // the adaptive filter image picks by default.
+            // the adaptive filter image picks by default. `CompressionType::Fast`
+            // routes to fdeflate, which measured four times as fast as
+            // libdeflater and eight times as fast as zlib-rs on this canvas.
             let encoder = PngEncoder::new_with_quality(
                 BufWriter::new(Cursor::new(&mut bytes)),
                 CompressionType::Fast,

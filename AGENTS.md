@@ -46,6 +46,9 @@ cd native/rucaptcha_nif && cargo test
   fixture files.
 - Keep the Rust drawing code dependency-light; the encoder choice is deliberate
   (PNG paeth, JPEG 4:4:4 via `jpeg-encoder`).
+- Before swapping a codec, measure it: fdeflate (what `CompressionType::Fast`
+  uses) already compresses the 220x70 canvas in 15 us, against 68 us for
+  libdeflater level 1 and 117 us for zlib-rs level 1.
 
 ## VibeKit quality gate
 
