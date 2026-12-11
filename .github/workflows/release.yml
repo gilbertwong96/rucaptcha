@@ -103,20 +103,37 @@ jobs:
           workspaces: native/rucaptcha_nif
 
       - name: Build the NIF
-        id: build
-        uses: philss/rustler-precompiled-action@v1.1.5
-        with:
-          project-name: rucaptcha_nif
-          project-version: ${{ env.PROJECT_VERSION }}
-          target: ${{ matrix.target }}
-          nif-version: ${{ matrix.nif }}
-          project-dir: native/rucaptcha_nif
+        shell: bash
+        run: |
+          cargo build --release --manifest-path native/rucaptcha_nif/Cargo.toml
+
+      - name: Package the NIF
+        id: package
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          case "${{ matrix.target }}" in
+            *windows*)
+              source_lib="native/rucaptcha_nif/target/release/rucaptcha_nif.dll"
+              name="rucaptcha_nif-v${PROJECT_VERSION}-nif-${{ matrix.nif }}-${{ matrix.target }}.dll"
+              ;;
+            *)
+              source_lib="native/rucaptcha_nif/target/release/librucaptcha_nif.dylib"
+              name="librucaptcha_nif-v${PROJECT_VERSION}-nif-${{ matrix.nif }}-${{ matrix.target }}.so"
+              ;;
+          esac
+
+          cp "$source_lib" "$name"
+          tar -czf "$name.tar.gz" "$name"
+
+          echo "file-name=$name.tar.gz" >> "$GITHUB_OUTPUT"
 
       - name: Upload the artifact
         uses: actions/upload-artifact@v7
         with:
-          name: ${{ steps.build.outputs.file-name }}
-          path: ${{ steps.build.outputs.file-path }}
+          name: ${{ steps.package.outputs.file-name }}
+          path: ${{ steps.package.outputs.file-name }}
 
   release:
     name: Checksums and GitHub release
