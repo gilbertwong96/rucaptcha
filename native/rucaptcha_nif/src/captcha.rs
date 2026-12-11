@@ -244,13 +244,12 @@ impl CaptchaBuilder {
     }
 }
 
-/// Two draws of the same character at the same canvas height share a mask, so
-/// the key rounds the scale; a quarter pixel is invisible and keeps the reuse
-/// within a single generation.
-const SCALE_STEP: f32 = 0.25;
-
-/// Font, character and the rounded horizontal and vertical scale.
-type MaskKey = (u8, char, u16, u16);
+/// Font, character and the exact scales the mask was drawn at.
+///
+/// Two draws of the same character at the same height compute bit identical
+/// scales, so keying on the bits is enough to reuse a mask; a rounded key would
+/// add a visual approximation without finding anything extra.
+type MaskKey = (u8, char, u32, u32);
 
 type MaskCache = HashMap<MaskKey, Option<Arc<GlyphMask>>>;
 
@@ -312,24 +311,11 @@ fn glyph_mask<'a>(
     scale_x: f32,
     scale_y: f32,
 ) -> Option<&'a GlyphMask> {
-    let key = (
-        font_id,
-        character,
-        (scale_x / SCALE_STEP).round() as u16,
-        (scale_y / SCALE_STEP).round() as u16,
-    );
+    let key = (font_id, character, scale_x.to_bits(), scale_y.to_bits());
 
     masks
         .entry(key)
-        .or_insert_with(|| {
-            GlyphMask::rasterize(
-                font,
-                character,
-                key.2 as f32 * SCALE_STEP,
-                key.3 as f32 * SCALE_STEP,
-            )
-            .map(Arc::new)
-        })
+        .or_insert_with(|| GlyphMask::rasterize(font, character, scale_x, scale_y).map(Arc::new))
         .as_deref()
 }
 
